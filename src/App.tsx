@@ -1,9 +1,12 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AdminAuthProvider } from './context/AdminAuthContext';
+import { CustomerAuthProvider } from './context/CustomerAuthContext';
 import { CartProvider } from './context/CartContext';
 import { ProtectedRoute } from './components/admin/ProtectedRoute';
 import { CustomerHome } from './pages/CustomerHome';
+import { Login } from './pages/Login';
+import { Account } from './pages/Account';
 import { NotFound } from './pages/NotFound';
 
 // Code-split admin components to keep the customer-facing bundle fast & lightweight
@@ -38,11 +41,14 @@ const AdminLoadingFallback = () => (
 export function App() {
   return (
     <AdminAuthProvider>
+      <CustomerAuthProvider>
       <CartProvider>
         <BrowserRouter>
           <Routes>
             {/* 1. Public Customer Storefront (Instant direct bundle) */}
             <Route path="/" element={<CustomerHome />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/account" element={<Account />} />
 
             {/* 2. Admin Authentication (Code-split on demand) */}
             <Route
@@ -85,6 +91,7 @@ export function App() {
           </Routes>
         </BrowserRouter>
       </CartProvider>
+      </CustomerAuthProvider>
     </AdminAuthProvider>
   );
 }

@@ -1,0 +1,343 @@
+import React, { useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Loader2,
+  LogOut,
+  Minus,
+  Package,
+  Plus,
+  ShoppingBag,
+  Trash2
+} from 'lucide-react';
+import { useCustomerAuth } from '../context/CustomerAuthContext';
+import { useCart } from '../context/CartContext';
+import { fetchCustomerOrders } from '../services/customerService';
+import { CartDrawer } from '../components/CartDrawer';
+import type { CustomerOrder } from '../types';
+
+const inputClass =
+  'w-full bg-[#071A36] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E] focus:ring-1 focus:ring-[#C99A3E]';
+const labelClass = 'block text-xs font-semibold tracking-wide text-[#F8F3E8]/80 mb-1.5';
+const cardClass = 'bg-[#0B2545]/60 border border-[#C99A3E]/25 rounded-3xl p-5 sm:p-6 shadow-xl';
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+
+export const Account: React.FC = () => {
+  const { user, profile, displayName, loading, signOut, updateProfile } = useCustomerAuth();
+  const { items, updateQuantity, removeItem, openCart } = useCart();
+  const navigate = useNavigate();
+
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+
+  useEffect(() => {
+    if (profile) {
+      setName(profile.name ?? '');
+      setPhone(profile.phone ?? '');
+      setAddress(profile.address ?? '');
+    } else if (user) {
+      const meta = user.user_metadata ?? {};
+      setName(typeof meta.name === 'string' ? meta.name : '');
+      setPhone(typeof meta.phone === 'string' ? meta.phone : '');
+    }
+  }, [profile, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    setOrdersLoading(true);
+    fetchCustomerOrders(user.id).then((result) => {
+      if (!cancelled) {
+        setOrders(result);
+        setOrdersLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#071A36] text-white flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-8 h-8 animate-spin text-[#C99A3E]" />
+        <span className="text-xs font-semibold uppercase tracking-widest text-[#C99A3E]">
+          Loading your account...
+        </span>
+      </div>
+    );
+  }
+
+  if (!user) return <Navigate to="/login" state={{ from: '/account' }} replace />;
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setProfileMsg(null);
+    const result = await updateProfile({
+      name: name.trim() || null,
+      phone: phone.trim() || null,
+      address: address.trim() || null
+    });
+    setSaving(false);
+    setProfileMsg(
+      result.success
+        ? { ok: true, text: 'Profile saved.' }
+        : { ok: false, text: result.error ?? 'Could not save profile.' }
+    );
+  };
+
+  const handleLogout = async () => {
+    await signOut();
+    navigate('/', { replace: true });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#071A36] text-[#F8F3E8]">
+      <header className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex items-center justify-between">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 text-sm text-[#F8F3E8]/80 hover:text-[#C99A3E] transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back to shop
+        </Link>
+        <button
+          onClick={handleLogout}
+          className="inline-flex items-center gap-2 text-sm font-semibold text-gray-200 hover:text-white bg-[#0B2545] border border-white/10 hover:border-[#C99A3E]/50 px-4 py-2 rounded-full transition-colors"
+        >
+          <LogOut className="w-4 h-4 text-[#C99A3E]" /> Log out
+        </button>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 space-y-6">
+        <div>
+          <h1 className="font-serif-display text-3xl font-bold text-white">
+            Namaste{displayName ? `, ${displayName.split(' ')[0]}` : ''} 🙏
+          </h1>
+          <p className="text-sm text-gray-300 mt-1">
+            Your saved cart and past orders are kept here for your next visit.
+          </p>
+        </div>
+
+        {/* Saved cart */}
+        <section className={cardClass}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="flex items-center gap-2 font-serif-display text-lg font-bold text-white">
+              <ShoppingBag className="w-5 h-5 text-[#C99A3E]" /> Your saved cart
+            </h2>
+            {items.length > 0 && (
+              <button
+                onClick={openCart}
+                className="text-xs font-bold bg-[#25D366] hover:bg-[#20ba5a] text-white px-4 py-2 rounded-full transition-colors"
+              >
+                Enquire on WhatsApp
+              </button>
+            )}
+          </div>
+          {items.length === 0 ? (
+            <p className="text-sm text-gray-400">
+              Your cart is empty.{' '}
+              <Link to="/" className="text-[#C99A3E] hover:underline font-medium">
+                Browse products
+              </Link>{' '}
+              and add items — they will be saved here automatically.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {items.map((item) => {
+                const hasPrice =
+                  item.product.numericPrice > 0 && item.product.price !== 'Price on Request';
+                return (
+                  <li
+                    key={item.product.id}
+                    className="flex items-center gap-3 bg-[#071A36] border border-white/10 rounded-2xl p-3"
+                  >
+                    <img
+                      src={item.product.image}
+                      alt={item.product.name}
+                      className="w-14 h-14 rounded-xl object-contain bg-[#051329] border border-white/10 p-1 shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/assets/category_cakes.jpg';
+                      }}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-white truncate">{item.product.name}</p>
+                      <p className="text-[11px] text-gray-400">
+                        {item.product.unit}
+                        {hasPrice
+                          ? ` • ₹${item.product.numericPrice.toLocaleString('en-IN')}`
+                          : ' • Price on Request'}
+                      </p>
+                      <div className="flex items-center gap-2 mt-2">
+                        <div className="flex items-center bg-[#0B2545] border border-white/10 rounded-lg p-0.5">
+                          <button
+                            onClick={() => updateQuantity(item.product.id, -1)}
+                            disabled={item.quantity <= 1}
+                            aria-label={`Decrease quantity for ${item.product.name}`}
+                            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[#C99A3E] hover:text-[#071A36] transition-colors disabled:opacity-30"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="text-xs font-bold w-7 text-center">{item.quantity}</span>
+                          <button
+                            onClick={() => updateQuantity(item.product.id, 1)}
+                            aria-label={`Increase quantity for ${item.product.name}`}
+                            className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[#C99A3E] hover:text-[#071A36] transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => removeItem(item.product.id)}
+                      aria-label={`Remove ${item.product.name} from cart`}
+                      className="text-gray-400 hover:text-[#C2185B] p-2 rounded-lg hover:bg-white/5 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* Order history */}
+        <section className={cardClass}>
+          <h2 className="flex items-center gap-2 font-serif-display text-lg font-bold text-white mb-4">
+            <Package className="w-5 h-5 text-[#C99A3E]" /> Your past orders &amp; enquiries
+          </h2>
+          {ordersLoading ? (
+            <p className="text-sm text-gray-400 flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#C99A3E]" /> Loading orders...
+            </p>
+          ) : orders.length === 0 ? (
+            <p className="text-sm text-gray-400">
+              No orders yet. When you send a WhatsApp enquiry while logged in, it will be saved
+              here.
+            </p>
+          ) : (
+            <ul className="space-y-4">
+              {orders.map((order) => (
+                <li
+                  key={order.id}
+                  className="bg-[#071A36] border border-white/10 rounded-2xl p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <span className="text-sm font-bold text-white">{formatDate(order.created_at)}</span>
+                    <span className="text-[11px] font-bold uppercase tracking-wide bg-[#C99A3E]/15 text-[#C99A3E] border border-[#C99A3E]/30 px-2.5 py-1 rounded-full">
+                      {order.status}
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {order.items.map((item) => (
+                      <li
+                        key={`${order.id}-${item.product_id}`}
+                        className="flex items-center justify-between gap-3 text-xs text-gray-300"
+                      >
+                        <span className="truncate">
+                          {item.product_name}
+                          {item.unit ? <span className="text-gray-500"> ({item.unit})</span> : null}
+                        </span>
+                        <span className="shrink-0 font-semibold text-white">
+                          × {item.quantity}
+                          {item.price != null
+                            ? ` • ₹${(item.price * item.quantity).toLocaleString('en-IN')}`
+                            : ''}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {order.total_known_value != null && order.total_known_value > 0 && (
+                    <p className="mt-3 pt-3 border-t border-white/5 text-xs text-gray-300 flex justify-between">
+                      <span>Known item value</span>
+                      <span className="font-bold text-[#C99A3E]">
+                        ₹{order.total_known_value.toLocaleString('en-IN')}
+                      </span>
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Profile */}
+        <section className={cardClass}>
+          <h2 className="font-serif-display text-lg font-bold text-white mb-1">Your profile</h2>
+          <p className="text-xs text-gray-400 mb-4">{user.email}</p>
+          {profileMsg && (
+            <div
+              className={`mb-4 p-3 rounded-xl text-xs border ${
+                profileMsg.ok
+                  ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+                  : 'bg-red-950/60 border-red-500/40 text-red-200'
+              }`}
+            >
+              {profileMsg.text}
+            </div>
+          )}
+          <form onSubmit={handleSaveProfile} className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="profile-name" className={labelClass}>Name</label>
+              <input
+                id="profile-name"
+                type="text"
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="profile-phone" className={labelClass}>Phone / WhatsApp</label>
+              <input
+                id="profile-phone"
+                type="tel"
+                autoComplete="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="profile-address" className={labelClass}>Address</label>
+              <textarea
+                id="profile-address"
+                autoComplete="street-address"
+                rows={2}
+                placeholder="House / street / area for delivery"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] font-bold px-6 py-3 rounded-xl shadow-lg transition-all active:scale-[0.98] text-sm"
+              >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                Save profile
+              </button>
+            </div>
+          </form>
+        </section>
+      </main>
+      <CartDrawer />
+    </div>
+  );
+};

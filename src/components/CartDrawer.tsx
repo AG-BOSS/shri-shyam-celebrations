@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
+import { useCustomerAuth } from '../context/CustomerAuthContext';
+import { saveCustomerOrder } from '../services/customerService';
+import { Link } from 'react-router-dom';
 import type { CartItem } from '../types';
 
 interface CartDrawerProps {
@@ -34,6 +37,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart: propOnClearCart
 }) => {
   const cart = useCart();
+  const { user } = useCustomerAuth();
 
   // Support both context and props
   const isOpen = propIsOpen !== undefined ? propIsOpen : cart.isOpen;
@@ -45,12 +49,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [whatsappSentNotice, setWhatsappSentNotice] = useState(false);
+  const [orderSavedNotice, setOrderSavedNotice] = useState(false);
 
   // Close drawer on Escape key
   useEffect(() => {
     if (!isOpen) {
       setShowClearConfirm(false);
       setWhatsappSentNotice(false);
+      setOrderSavedNotice(false);
       return;
     }
 
@@ -136,6 +142,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     const whatsappUrl = `https://wa.me/919800312493?text=${encodeURIComponent(message)}`;
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
 
+    // Logged-in customers: save this enquiry to their order history.
+    // Done after window.open so popup blockers never eat the WhatsApp tab.
+    if (user) {
+      void saveCustomerOrder(user.id, items, pricedItems.length > 0 ? knownSubtotal : null).then(
+        (saved) => setOrderSavedNotice(saved)
+      );
+    }
+
     // Show persistent post-enquiry feedback without wiping the cart
     setWhatsappSentNotice(true);
   };
@@ -204,6 +218,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <p className="font-semibold text-emerald-300">Enquiry prepared in WhatsApp!</p>
                 <p className="text-[11px] text-emerald-200/90">
                   Your items remain safely in this cart. You may continue browsing or clear when done.
+                  {orderSavedNotice && ' This enquiry is saved in your account order history.'}
                 </p>
               </div>
               <button
@@ -400,6 +415,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </span>
                 </div>
               </div>
+
+              {!user && (
+                <p className="text-[11px] text-center text-gray-300">
+                  <Link
+                    to="/login"
+                    state={{ from: '/account' }}
+                    onClick={onClose}
+                    className="text-[#C99A3E] font-semibold hover:underline"
+                  >
+                    Log in
+                  </Link>{' '}
+                  to save your cart and orders for your next visit.
+                </p>
+              )}
 
               {/* Action Buttons */}
               <div className="space-y-2">

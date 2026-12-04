@@ -34,6 +34,7 @@ export interface Database {
           image_url?: string | null
           created_at?: string
         }
+        Relationships: []
       }
       subcategories: {
         Row: {
@@ -57,6 +58,7 @@ export interface Database {
           slug?: string
           created_at?: string
         }
+        Relationships: []
       }
       products: {
         Row: {
@@ -113,6 +115,7 @@ export interface Database {
           created_at?: string
           updated_at?: string
         }
+        Relationships: []
       }
       admin_users: {
         Row: {
@@ -136,7 +139,134 @@ export interface Database {
           role?: string
           created_at?: string
         }
+        Relationships: []
       }
+      customer_profiles: {
+        Row: {
+          id: string
+          name: string | null
+          phone: string | null
+          address: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id: string
+          name?: string | null
+          phone?: string | null
+          address?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          name?: string | null
+          phone?: string | null
+          address?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      customer_cart_items: {
+        Row: {
+          user_id: string
+          product_id: string
+          product_snapshot: Json
+          quantity: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          product_id: string
+          product_snapshot: Json
+          quantity?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          product_id?: string
+          product_snapshot?: Json
+          quantity?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      customer_orders: {
+        Row: {
+          id: string
+          user_id: string
+          status: string
+          total_known_value: number | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          status?: string
+          total_known_value?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          status?: string
+          total_known_value?: number | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      customer_order_items: {
+        Row: {
+          order_id: string
+          product_id: string
+          product_name: string
+          quantity: number
+          unit: string | null
+          price: number | null
+          image_url: string | null
+        }
+        Insert: {
+          order_id: string
+          product_id: string
+          product_name: string
+          quantity: number
+          unit?: string | null
+          price?: number | null
+          image_url?: string | null
+        }
+        Update: {
+          order_id?: string
+          product_id?: string
+          product_name?: string
+          quantity?: number
+          unit?: string | null
+          price?: number | null
+          image_url?: string | null
+        }
+        Relationships: []
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      is_admin: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
     }
   }
 }

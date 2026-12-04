@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { ShoppingBag, Search, Menu, X, Phone, MessageSquare, Sparkles } from 'lucide-react';
+import { ShoppingBag, Search, Menu, X, Phone, MessageSquare, Sparkles, User } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useCustomerAuth } from '../context/CustomerAuthContext';
 
 interface NavbarProps {
   cartCount: number;
@@ -14,6 +16,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSearchChange,
   searchQuery
 }) => {
+  const { user, displayName } = useCustomerAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
 
@@ -130,6 +133,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>WhatsApp Us</span>
             </button>
 
+            {/* Customer Login / Account */}
+            <Link
+              to={user ? '/account' : '/login'}
+              className="hidden sm:flex items-center gap-1.5 py-1.5 px-3 text-[#F8F3E8] bg-[#0B2545] hover:bg-[#C99A3E]/20 border border-[#C99A3E]/40 rounded-full transition-all text-xs font-semibold"
+              title={user ? 'Your account' : 'Customer login'}
+            >
+              <User className="w-4 h-4 text-[#C99A3E]" />
+              <span className="max-w-[90px] truncate">
+                {user ? (displayName?.split(' ')[0] || 'Account') : 'Login'}
+              </span>
+            </Link>
+
             {/* Cart Drawer Trigger */}
             <button
               onClick={onOpenCart}
@@ -177,6 +192,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           <div className="pt-2 flex flex-col gap-3">
+            <Link
+              to={user ? '/account' : '/login'}
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full flex items-center justify-center gap-2 bg-[#0B2545] border border-[#C99A3E]/40 text-white font-semibold py-2.5 rounded-lg text-sm"
+            >
+              <User className="w-4 h-4 text-[#C99A3E]" />
+              <span>{user ? `My Account${displayName ? ` (${displayName.split(' ')[0]})` : ''}` : 'Customer Login'}</span>
+            </Link>
             <button
               onClick={() => {
                 setMobileMenuOpen(false);

@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { Product, CartItem } from '../types';
+import { useCustomerAuth } from './CustomerAuthContext';
+import { fetchSavedCart, syncSavedCart } from '../services/customerService';
 
 interface CartContextType {
   items: CartItem[];
@@ -21,8 +23,12 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'shri_shyam_cart';
+// Which customer's account the local cart belongs to. Prevents double-merging
+// on reload and stops one customer seeing another's cart on a shared device.
+const OWNER_KEY = 'shri_shyam_cart_owner';
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, loading: authLoading } = useCustomerAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [feedbackProduct, setFeedbackProduct] = useState<{ id: string; name: string; quantity: number } | null>(null);
 
@@ -61,6 +67,89 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Failed to save cart to localStorage:', err);
     }
   }, [items]);
+
+  // --- Customer account cart sync -------------------------------------------
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const prevUserIdRef = useRef<string | null>(null);
+  const mergedForRef = useRef<string | null>(null);
+  const [syncReadyFor, setSyncReadyFor] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (authLoading) return;
+    const userId = user?.id ?? null;
+
+    if (!userId) {
+      // Signed out: clear the local cart so the next person on this device
+      // does not see it. The account cart stays saved in the database.
+      if (prevUserIdRef.current) {
+        setItems([]);
+        try {
+          localStorage.removeItem(OWNER_KEY);
+        } catch {}
+      }
+      prevUserIdRef.current = null;
+      mergedForRef.current = null;
+      setSyncReadyFor(null);
+      return;
+    }
+
+    if (mergedForRef.current === userId) return;
+    mergedForRef.current = userId;
+    prevUserIdRef.current = userId;
+    let cancelled = false;
+
+    (async () => {
+      let owner: string | null = null;
+      try {
+        owner = localStorage.getItem(OWNER_KEY);
+      } catch {}
+      const saved = await fetchSavedCart(userId);
+      if (cancelled) return;
+      if (saved === null) {
+        // Tables missing/unreachable: keep the local cart working as-is.
+        console.warn('[cart] Saved cart unavailable; using local cart only.');
+        return;
+      }
+      if (owner === userId) {
+        // Same customer returning on this device: local cart already is
+        // their account cart (possibly with unsynced edits) — keep it.
+      } else if (owner) {
+        // A different customer's cart was on this device: replace it.
+        setItems(saved);
+      } else {
+        // Guest cart merging into the account cart (quantities add up).
+        const merged = [...saved];
+        for (const guestItem of itemsRef.current) {
+          const idx = merged.findIndex((i) => i.product.id === guestItem.product.id);
+          if (idx > -1) {
+            merged[idx] = { ...merged[idx], quantity: merged[idx].quantity + guestItem.quantity };
+          } else {
+            merged.push(guestItem);
+          }
+        }
+        setItems(merged);
+      }
+      try {
+        localStorage.setItem(OWNER_KEY, userId);
+      } catch {}
+      setSyncReadyFor(userId);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, authLoading]);
+
+  // Persist cart changes to the customer's account (debounced, fail-soft).
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || syncReadyFor !== userId) return;
+    const timer = setTimeout(() => {
+      void syncSavedCart(userId, items);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [items, user, syncReadyFor]);
 
   // Auto-dismiss feedback toast after 2.5 seconds
   useEffect(() => {

@@ -25,6 +25,34 @@ export interface CartItem {
   quantity: number;
 }
 
+export interface CustomerProfile {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  address: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomerOrderItem {
+  order_id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit: string | null;
+  price: number | null;
+  image_url: string | null;
+}
+
+export interface CustomerOrder {
+  id: string;
+  user_id: string;
+  status: string;
+  total_known_value: number | null;
+  created_at: string;
+  items: CustomerOrderItem[];
+}
+
 export type CelebrationType = 'Birthday' | 'Anniversary' | 'Baby Shower' | 'Engagement' | 'Wedding' | 'Other';
 export type ThemeColor = 'Elegant Gold' | 'Vibrant Magenta' | 'Royal Blue' | 'Pastel Rainbow' | 'Classic White' | 'Custom Theme';
 export type PackageTier = 'Essential Party Pack' | 'Deluxe Celebration Box' | 'Grand VIP Setup';
