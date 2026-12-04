@@ -83,9 +83,34 @@ const getFallbackProducts = (): Product[] =>
     isFeatured: Boolean(p.isFeatured !== undefined ? p.isFeatured : p.isBestSeller)
   }));
 
+const normalizeProductName = (name: string): string =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Merges the shop catalogue products (lazy-loaded, embedded images) into the
+ * product list so they always show in the shop alongside Supabase/local
+ * products, deduping by normalized name.
+ */
+const mergeCatalogueProducts = async (base: Product[]): Promise<Product[]> => {
+  try {
+    const { CATALOGUE_PRODUCTS } = await import('../data/catalogueProducts');
+    const seen = new Set(base.map((p) => normalizeProductName(p.name)));
+    const additions = CATALOGUE_PRODUCTS.filter(
+      (p) => !seen.has(normalizeProductName(p.name))
+    );
+    return [...base, ...additions];
+  } catch (err) {
+    console.warn('Catalogue products failed to load:', err);
+    return base;
+  }
+};
+
+const getFallbackWithCatalogue = async (): Promise<Product[]> =>
+  mergeCatalogueProducts(getFallbackProducts());
+
 export const fetchProducts = async (): Promise<{ products: Product[]; status: BackendStatus }> => {
   if (!isSupabaseConfigured()) {
-    const fallback = getFallbackProducts();
+    const fallback = await getFallbackWithCatalogue();
     return {
       products: fallback,
       status: { isLive: false, source: 'local', itemCount: fallback.length }
@@ -123,7 +148,7 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
 
     if (error) {
       console.error('Supabase product fetch failed:', error);
-      const fallback = getFallbackProducts();
+      const fallback = await getFallbackWithCatalogue();
       return {
         products: fallback,
         status: { isLive: false, source: 'local', itemCount: fallback.length }
@@ -132,7 +157,7 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
 
     if (!data || data.length === 0) {
       console.warn('Supabase product fetch returned 0 products, falling back to local products.');
-      const fallback = getFallbackProducts();
+      const fallback = await getFallbackWithCatalogue();
       return {
         products: fallback,
         status: { isLive: false, source: 'local', itemCount: fallback.length }
@@ -211,13 +236,14 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
       };
     });
 
+    const mergedProducts = await mergeCatalogueProducts(mappedProducts);
     return {
-      products: mappedProducts,
-      status: { isLive: true, source: 'supabase', itemCount: mappedProducts.length }
+      products: mergedProducts,
+      status: { isLive: true, source: 'supabase', itemCount: mergedProducts.length }
     };
   } catch (err) {
     console.error('Supabase product fetch failed:', err);
-    const fallback = getFallbackProducts();
+    const fallback = await getFallbackWithCatalogue();
     return {
       products: fallback,
       status: { isLive: false, source: 'local', itemCount: fallback.length }
