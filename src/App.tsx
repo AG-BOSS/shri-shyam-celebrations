@@ -4,6 +4,7 @@ import { AdminAuthProvider } from './context/AdminAuthContext';
 import { CustomerAuthProvider } from './context/CustomerAuthContext';
 import { CartProvider } from './context/CartContext';
 import { WishlistProvider } from './context/WishlistContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { ProtectedRoute } from './components/admin/ProtectedRoute';
 import { CustomerHome } from './pages/CustomerHome';
 import { Login } from './pages/Login';
@@ -35,6 +36,18 @@ const AdminCategories = lazy(() =>
 const AdminOrders = lazy(() =>
   import('./pages/admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
 );
+const AdminReviews = lazy(() =>
+  import('./pages/admin/AdminReviews').then((m) => ({ default: m.AdminReviews }))
+);
+const AdminSettings = lazy(() =>
+  import('./pages/admin/AdminSettings').then((m) => ({ default: m.AdminSettings }))
+);
+const AdminBulkEditor = lazy(() =>
+  import('./pages/admin/AdminBulkEditor').then((m) => ({ default: m.AdminBulkEditor }))
+);
+const AdminCarts = lazy(() =>
+  import('./pages/admin/AdminCarts').then((m) => ({ default: m.AdminCarts }))
+);
 
 const AdminLoadingFallback = () => (
   <div className="min-h-screen bg-[#071A36] text-white flex flex-col items-center justify-center p-4">
@@ -47,6 +60,7 @@ const AdminLoadingFallback = () => (
 
 export function App() {
   return (
+    <LanguageProvider>
     <AdminAuthProvider>
       <CustomerAuthProvider>
       <CartProvider>
@@ -106,6 +120,43 @@ export function App() {
                 }
               />
 
+              {/* Review moderation */}
+              <Route
+                path="reviews"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminReviews />
+                  </Suspense>
+                }
+              />
+
+              {/* Store settings (offers banner) */}
+              <Route
+                path="settings"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminSettings />
+                  </Suspense>
+                }
+              />
+
+              <Route
+                path="bulk"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminBulkEditor />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="carts"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminCarts />
+                  </Suspense>
+                }
+              />
+
               {/* Fallback inside admin */}
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Route>
@@ -118,6 +169,7 @@ export function App() {
       </CartProvider>
       </CustomerAuthProvider>
     </AdminAuthProvider>
+    </LanguageProvider>
   );
 }
 

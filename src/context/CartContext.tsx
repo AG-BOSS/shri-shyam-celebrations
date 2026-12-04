@@ -12,6 +12,9 @@ interface CartContextType {
   closeCart: () => void;
   addToCart: (product: Product, quantity?: number) => void;
   addMultipleToCart: (products: Product[]) => void;
+  /** Add several products with quantities at once (e.g. reorder). Does not
+   *  open the cart or show the single-item toast; the caller confirms. */
+  addItemsToCart: (entries: Array<{ product: Product; quantity: number }>) => void;
   updateQuantity: (productId: string, delta: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
   removeItem: (productId: string) => void;
@@ -198,6 +201,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsOpen(true);
   };
 
+  const addItemsToCart = (entries: Array<{ product: Product; quantity: number }>) => {
+    setItems((prev) => {
+      let updated = [...prev];
+      entries.forEach(({ product, quantity }) => {
+        const qtyToAdd = Math.max(1, Math.floor(quantity) || 1);
+        const idx = updated.findIndex((item) => item.product.id === product.id);
+        if (idx > -1) {
+          updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + qtyToAdd };
+        } else {
+          updated.push({ product, quantity: qtyToAdd });
+        }
+      });
+      return updated;
+    });
+  };
+
   const updateQuantity = (productId: string, delta: number) => {
     setItems((prev) =>
       prev.map((item) => {
@@ -246,6 +265,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         closeCart,
         addToCart,
         addMultipleToCart,
+        addItemsToCart,
         updateQuantity,
         setQuantity,
         removeItem,

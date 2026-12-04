@@ -1,11 +1,13 @@
 import React from 'react';
 import { Sparkles, MessageSquare, ArrowRight, CheckCircle2, Gift, MapPin } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface HeroProps {
   onExploreClick: () => void;
 }
 
 export const Hero: React.FC<HeroProps> = ({ onExploreClick }) => {
+  const { t } = useLanguage();
   const handleWhatsApp = () => {
     const text = encodeURIComponent(
       'Hello Shri Shyam Celebrations! I would like to enquire about party and celebration supplies from your website.'
@@ -46,31 +48,31 @@ export const Hero: React.FC<HeroProps> = ({ onExploreClick }) => {
             <div className="inline-flex items-center gap-2 bg-[#0B2545] border border-[#C99A3E]/40 px-3.5 py-1.5 rounded-full shadow-md">
               <Sparkles className="w-3.5 h-3.5 text-[#C99A3E]" />
               <span className="text-xs font-bold tracking-wider text-[#C99A3E] uppercase">
-                SHRI SHYAM CELEBRATIONS • THE PARTY STORE
+                {t('hero.badge')}
               </span>
             </div>
 
             {/* Main Headline */}
             <h1 className="text-3xl sm:text-5xl lg:text-6xl font-serif-display font-extrabold text-white leading-tight tracking-tight">
-              Make Every <br className="hidden sm:inline" />
-              <span className="gold-gradient-text">Celebration Special</span> 🎉
+              {t('hero.title1')} <br className="hidden sm:inline" />
+              <span className="gold-gradient-text">{t('hero.title2')}</span> 🎉
             </h1>
 
             {/* Subheading */}
             <p className="text-sm sm:text-base lg:text-lg text-[#F8F3E8]/85 max-w-2xl mx-auto lg:mx-0 font-normal leading-relaxed">
-              Your local celebration store for birthday decoration items, cake decorating accessories, metallic balloons, party supplies, and disposable partyware. Browse online and enquire directly on WhatsApp.
+              {t('hero.subtitle')}
             </p>
 
             {/* Key Feature Quick Badges */}
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 sm:gap-3 text-xs text-gray-300 pt-1">
               <span className="flex items-center gap-1.5 bg-[#071A36]/80 px-3 py-1.5 rounded-full border border-white/10">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#25D366]" /> Cake Decor & Toppers
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#25D366]" /> {t('hero.cakeDecor')}
               </span>
               <span className="flex items-center gap-1.5 bg-[#071A36]/80 px-3 py-1.5 rounded-full border border-white/10">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#C99A3E]" /> Foil Balloons & Arches
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#C99A3E]" /> {t('hero.foilBalloons')}
               </span>
               <span className="flex items-center gap-1.5 bg-[#071A36]/80 px-3 py-1.5 rounded-full border border-white/10">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#277A45]" /> Disposable Tableware
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#277A45]" /> {t('hero.disposable')}
               </span>
             </div>
 
@@ -81,7 +83,7 @@ export const Hero: React.FC<HeroProps> = ({ onExploreClick }) => {
                 aria-label="Shop products in catalog"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-gradient-to-r from-[#C99A3E] via-[#E5BA55] to-[#C99A3E] text-[#071A36] font-extrabold text-sm sm:text-base px-8 py-4 rounded-xl shadow-xl hover:shadow-[#C99A3E]/30 transform hover:-translate-y-0.5 transition-all group active:scale-95"
               >
-                <span>Shop Products</span>
+                <span>{t('hero.shopProducts')}</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
 
@@ -91,14 +93,14 @@ export const Hero: React.FC<HeroProps> = ({ onExploreClick }) => {
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 bg-[#0B2545] hover:bg-[#12335C] text-white border border-[#25D366]/50 hover:border-[#25D366] font-semibold text-sm sm:text-base px-7 py-4 rounded-xl shadow-lg transition-all active:scale-95"
               >
                 <MessageSquare className="w-4 h-4 text-[#25D366]" />
-                <span>Enquire on WhatsApp</span>
+                <span>{t('hero.enquireWhatsApp')}</span>
               </button>
             </div>
 
             {/* Local Store Location Banner */}
             <div className="pt-2 flex items-center justify-center lg:justify-start gap-2 text-xs sm:text-sm text-[#F8F3E8]/80">
               <MapPin className="w-3.5 h-3.5 text-[#C99A3E] shrink-0" />
-              <span className="text-[#C99A3E] font-bold">Store Location:</span>
+              <span className="text-[#C99A3E] font-bold">{t('hero.storeLocation')}</span>
               <span className="underline decoration-[#C99A3E]">Just Opposite Agarwal & Sons Grocery</span>
             </div>
 

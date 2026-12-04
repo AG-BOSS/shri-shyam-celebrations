@@ -1,0 +1,28 @@
+{
+  "name": "Shri Shyam Celebrations",
+  "short_name": "Shri Shyam",
+  "description": "Local celebration store for birthday items, cake decorating supplies, party accessories, and disposable tableware. Browse the catalog and enquire directly on WhatsApp.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071A36",
+  "theme_color": "#071A36",
+  "categories": [
+    "shopping"
+  ],
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/favicon.svg",
+      "type": "image/svg+xml"
+    },
+    {
+      "purpose": "any",
+      "sizes": "512x512",
+      "src": "/assets/logo_banner.jpg",
+      "type": "image/jpeg"
+    }
+  ]
+}

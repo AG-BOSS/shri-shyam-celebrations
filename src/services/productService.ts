@@ -18,6 +18,7 @@ export interface ProductInput {
   unit?: string;
   availability: AvailabilityStatus;
   in_stock: boolean;
+  stock_quantity?: number | null;
   image_url?: string;
   is_best_seller?: boolean;
   is_featured?: boolean;
@@ -118,9 +119,10 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
   }
 
   try {
-    const { data, error } = await supabase
-      .from('products')
-      .select(`
+    const runQuery = (withStock: boolean) =>
+      supabase
+        .from('products')
+        .select(`
         id,
         name,
         description,
@@ -129,6 +131,7 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
         unit,
         availability,
         in_stock,
+        ${withStock ? 'stock_quantity,' : ''}
         image_url,
         is_best_seller,
         is_new,
@@ -144,7 +147,12 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
           slug
         )
       `)
-      .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true });
+    let { data, error } = await runQuery(true);
+    if (error && /stock_quantity/i.test(error.message)) {
+      // Column arrives with 20261204030000; until then fetch without it.
+      ({ data, error } = await runQuery(false));
+    }
 
     if (error) {
       console.error('Supabase product fetch failed:', error);
@@ -225,8 +233,14 @@ export const fetchProducts = async (): Promise<{ products: Product[]; status: Ba
         price: displayPrice,
         numericPrice: isPriceOnRequest ? 0 : numPrice,
         unit: item.unit || '1 Piece',
-        availability: (item.availability || (item.in_stock ? 'In Stock' : 'Available on Order')) as AvailabilityStatus,
-        inStock: Boolean(item.in_stock),
+        availability: (item.stock_quantity === 0
+          ? 'Out of Stock'
+          : item.availability || (item.in_stock ? 'In Stock' : 'Available on Order')) as AvailabilityStatus,
+        inStock: item.stock_quantity === 0 ? false : Boolean(item.in_stock),
+        stockQuantity:
+          item.stock_quantity === null || item.stock_quantity === undefined
+            ? null
+            : Number(item.stock_quantity),
         description: item.description || '',
         features: parsedFeatures,
         image: getProductImageUrl(item.image_url, categoryName),
@@ -414,22 +428,7 @@ export const getProductById = async (id: string): Promise<any | null> => {
 
   const { data, error } = await supabase
     .from('products')
-    .select(`
-      id,
-      name,
-      category_id,
-      subcategory_id,
-      description,
-      price,
-      price_on_request,
-      unit,
-      availability,
-      in_stock,
-      image_url,
-      is_best_seller,
-      is_new,
-      features
-    `)
+    .select('*')
     .eq('id', id)
     .single();
 
@@ -459,8 +458,9 @@ export const createProduct = async (
       price: input.price !== undefined && input.price !== null ? Number(input.price) : null,
       price_on_request: input.price_on_request,
       unit: input.unit?.trim() || '1 Piece',
-      availability: input.availability,
-      in_stock: input.in_stock,
+      availability: input.stock_quantity === 0 ? 'Out of Stock' : input.availability,
+      in_stock: input.stock_quantity === 0 ? false : input.in_stock,
+      stock_quantity: input.stock_quantity ?? null,
       image_url: input.image_url?.trim() || null,
       is_best_seller: Boolean(input.is_featured !== undefined ? input.is_featured : input.is_best_seller),
       is_new: Boolean(input.is_new),
@@ -468,10 +468,17 @@ export const createProduct = async (
       updated_at: new Date().toISOString()
     };
 
-    const { data, error } = await (supabase.from('products') as any)
+    let { data, error } = await (supabase.from('products') as any)
       .insert([payload])
       .select()
       .single();
+    if (error && /stock_quantity/i.test(error.message)) {
+      const { stock_quantity: _ignored, ...rest } = payload;
+      ({ data, error } = await (supabase.from('products') as any)
+        .insert([rest])
+        .select()
+        .single());
+    }
 
     if (error) {
       console.error('Error creating product:', error);
@@ -505,8 +512,9 @@ export const updateProduct = async (
       price: input.price !== undefined && input.price !== null ? Number(input.price) : null,
       price_on_request: input.price_on_request,
       unit: input.unit?.trim() || '1 Piece',
-      availability: input.availability,
-      in_stock: input.in_stock,
+      availability: input.stock_quantity === 0 ? 'Out of Stock' : input.availability,
+      in_stock: input.stock_quantity === 0 ? false : input.in_stock,
+      stock_quantity: input.stock_quantity ?? null,
       image_url: input.image_url?.trim() || null,
       is_best_seller: Boolean(input.is_featured !== undefined ? input.is_featured : input.is_best_seller),
       is_new: Boolean(input.is_new),
@@ -514,11 +522,19 @@ export const updateProduct = async (
       updated_at: new Date().toISOString()
     };
 
-    const { data, error } = await (supabase.from('products') as any)
+    let { data, error } = await (supabase.from('products') as any)
       .update(payload)
       .eq('id', id)
       .select()
       .single();
+    if (error && /stock_quantity/i.test(error.message)) {
+      const { stock_quantity: _ignored, ...rest } = payload;
+      ({ data, error } = await (supabase.from('products') as any)
+        .update(rest)
+        .eq('id', id)
+        .select()
+        .single());
+    }
 
     if (error) {
       console.error('Error updating product:', error);

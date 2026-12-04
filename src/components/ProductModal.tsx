@@ -11,8 +11,11 @@ import {
   Minus,
   Check,
   Clock,
-  AlertCircle
+  AlertCircle,
+  Share2,
+  Link2
 } from 'lucide-react';
+import { shareProductOnWhatsApp, copyProductLink } from '../lib/shareProduct';
 
 interface ProductModalProps {
   product: Product | null;
@@ -23,11 +26,13 @@ interface ProductModalProps {
 export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, onAddToCart }) => {
   const [qty, setQty] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // Reset quantity, justAdded state, and listen for Escape key
   useEffect(() => {
     setQty(1);
     setJustAdded(false);
+    setLinkCopied(false);
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -294,6 +299,26 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                         <span>{isAvailableOnOrder ? 'Order Now' : `Add ${qty} to Cart`}</span>
                       </>
                     )}
+                  </button>
+                </div>
+
+                {/* Share */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    onClick={() => shareProductOnWhatsApp(product)}
+                    aria-label={`Share ${product.name} on WhatsApp`}
+                    className="w-full flex items-center justify-center gap-2 bg-[#071A36] hover:border-[#25D366]/60 border border-white/15 text-white font-semibold py-2.5 px-4 rounded-xl transition-all text-xs min-h-[40px]"
+                  >
+                    <Share2 className="w-4 h-4 text-[#25D366]" />
+                    <span>Share on WhatsApp</span>
+                  </button>
+                  <button
+                    onClick={async () => setLinkCopied(await copyProductLink(product))}
+                    aria-label={`Copy link to ${product.name}`}
+                    className="w-full flex items-center justify-center gap-2 bg-[#071A36] hover:border-[#C99A3E]/60 border border-white/15 text-white font-semibold py-2.5 px-4 rounded-xl transition-all text-xs min-h-[40px]"
+                  >
+                    {linkCopied ? <Check className="w-4 h-4 text-emerald-400" /> : <Link2 className="w-4 h-4 text-[#C99A3E]" />}
+                    <span>{linkCopied ? 'Link copied' : 'Copy link'}</span>
                   </button>
                 </div>
               </div>

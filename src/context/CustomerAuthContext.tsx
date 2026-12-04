@@ -24,6 +24,7 @@ interface CustomerAuthContextType {
     phone: string;
     email: string;
     password: string;
+    marketingConsent?: boolean;
   }) => Promise<AuthResult>;
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
@@ -33,6 +34,7 @@ interface CustomerAuthContextType {
     name?: string | null;
     phone?: string | null;
     address?: string | null;
+    marketing_consent?: boolean;
   }) => Promise<AuthResult>;
   refreshProfile: () => Promise<void>;
 }
@@ -90,13 +92,13 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     };
   }, [configured, loadProfile]);
 
-  const signUp: CustomerAuthContextType['signUp'] = async ({ name, phone, email, password }) => {
+  const signUp: CustomerAuthContextType['signUp'] = async ({ name, phone, email, password, marketingConsent }) => {
     if (!configured) return { success: false, error: NOT_CONFIGURED_MSG };
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(),
       password,
       options: {
-        data: { name: name.trim(), phone: phone.trim() },
+        data: { name: name.trim(), phone: phone.trim(), marketing_consent: Boolean(marketingConsent) },
         emailRedirectTo: `${window.location.origin}/account`
       }
     });
@@ -110,7 +112,8 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     if (data.user) {
       const { profile: saved } = await upsertCustomerProfile(data.user.id, {
         name: name.trim(),
-        phone: phone.trim()
+        phone: phone.trim(),
+        marketing_consent: Boolean(marketingConsent)
       });
       if (saved) setProfile(saved);
     }

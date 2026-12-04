@@ -9,12 +9,21 @@ import {
   Minus,
   Package,
   Plus,
-  ShoppingBag
+  ShoppingBag,
+  Share2,
+  Link2
 } from 'lucide-react';
 import { fetchProducts } from '../services/productService';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { CartDrawer } from '../components/CartDrawer';
+import { ProductModal } from '../components/ProductModal';
+import { ProductReviews } from '../components/ProductReviews';
+import { RelatedProducts } from '../components/RelatedProducts';
+import { RecentlyViewed } from '../components/RecentlyViewed';
+import { shareProductOnWhatsApp, copyProductLink, productPageUrl, SITE_ORIGIN } from '../lib/shareProduct';
+import { recordRecentlyViewed } from '../lib/recentlyViewed';
+import { fetchReviewSummaries } from '../services/reviewService';
 import type { Product } from '../types';
 
 const hasRealPrice = (p: Product) =>
@@ -28,6 +37,9 @@ export const ProductDetail: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [quickView, setQuickView] = useState<Product | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,6 +51,7 @@ export const ProductDetail: React.FC = () => {
       .then(({ products }) => {
         if (cancelled) return;
         const wanted = id ? decodeURIComponent(id) : '';
+        setAllProducts(products);
         setProduct(products.find((p) => p.id === wanted) ?? null);
       })
       .catch(() => {
@@ -51,6 +64,87 @@ export const ProductDetail: React.FC = () => {
       cancelled = true;
     };
   }, [id]);
+
+  // Recently viewed + per-product SEO (title, OG meta, Product JSON-LD).
+  useEffect(() => {
+    if (!product) return;
+    recordRecentlyViewed(product.id);
+    const prevTitle = document.title;
+    document.title = `${product.name} | Shri Shyam Celebrations`;
+    const setMeta = (selector: string, attr: string, value: string) => {
+      let el = document.head.querySelector<HTMLMetaElement>(selector);
+      if (!el) {
+        el = document.createElement('meta');
+        const [name, val] = selector.includes('property')
+          ? ['property', selector.match(/"([^"]+)"/)?.[1] ?? '']
+          : ['name', selector.match(/"([^"]+)"/)?.[1] ?? ''];
+        el.setAttribute(name, val);
+        document.head.appendChild(el);
+      }
+      const prev = el.getAttribute(attr);
+      el.setAttribute(attr, value);
+      return () => { if (prev) el!.setAttribute(attr, prev); };
+    };
+    const imageUrl = product.image.startsWith('http') || product.image.startsWith('data:')
+      ? product.image
+      : `${SITE_ORIGIN}${product.image.startsWith('/') ? '' : '/'}${product.image}`;
+    const description = product.description || `${product.name} at Shri Shyam Celebrations. Enquire on WhatsApp for price and availability.`;
+    const restores = [
+      setMeta('meta[property="og:title"]', 'content', `${product.name} | Shri Shyam Celebrations`),
+      setMeta('meta[property="og:description"]', 'content', description),
+      setMeta('meta[property="og:url"]', 'content', productPageUrl(product)),
+      setMeta('meta[property="og:type"]', 'content', 'product'),
+      ...(imageUrl.startsWith('http') ? [setMeta('meta[property="og:image"]', 'content', imageUrl)] : []),
+      setMeta('meta[name="description"]', 'content', description)
+    ];
+    let cancelled = false;
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.dataset.productJsonLd = product.id;
+    const renderJsonLd = (rating?: { average: number; count: number }) => {
+      const schema: Record<string, unknown> = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.name,
+        description,
+        category: product.subCategory || product.mainCategory,
+        url: productPageUrl(product),
+        ...(imageUrl.startsWith('http') ? { image: imageUrl } : {}),
+        brand: { '@type': 'Brand', name: 'Shri Shyam Celebrations' }
+      };
+      if (hasRealPrice(product)) {
+        schema.offers = {
+          '@type': 'Offer',
+          priceCurrency: 'INR',
+          price: product.numericPrice,
+          availability:
+            product.availability === 'Out of Stock' || product.stockQuantity === 0
+              ? 'https://schema.org/OutOfStock'
+              : 'https://schema.org/InStock',
+          url: productPageUrl(product)
+        };
+      }
+      if (rating && rating.count > 0) {
+        schema.aggregateRating = {
+          '@type': 'AggregateRating',
+          ratingValue: Number(rating.average.toFixed(1)),
+          reviewCount: rating.count
+        };
+      }
+      script.textContent = JSON.stringify(schema);
+    };
+    renderJsonLd();
+    document.head.appendChild(script);
+    fetchReviewSummaries().then((summaries) => {
+      if (!cancelled) renderJsonLd(summaries.get(product.id));
+    });
+    return () => {
+      cancelled = true;
+      document.title = prevTitle;
+      restores.forEach((restore) => restore());
+      script.remove();
+    };
+  }, [product]);
 
   const backLink = (
     <Link
@@ -188,6 +282,9 @@ export const ProductDetail: React.FC = () => {
                 Enquire on WhatsApp for the current price of this item.
               </p>
             )}
+            {product.stockQuantity != null && product.stockQuantity > 0 && product.stockQuantity <= 5 && (
+              <p className="text-xs font-bold text-amber-300">Only {product.stockQuantity} left — order soon.</p>
+            )}
 
             {product.description && (
               <p className="text-sm text-gray-300 leading-relaxed">{product.description}</p>
@@ -242,10 +339,13 @@ export const ProductDetail: React.FC = () => {
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 onClick={handleAddToCart}
-                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] font-bold text-sm px-6 py-3.5 rounded-xl shadow-lg transition-all active:scale-[0.98]"
+                disabled={product.availability === 'Out of Stock' || product.stockQuantity === 0}
+                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 disabled:cursor-not-allowed text-[#071A36] font-bold text-sm px-6 py-3.5 rounded-xl shadow-lg transition-all active:scale-[0.98]"
               >
                 <ShoppingBag className="w-4 h-4" />
-                {added ? 'Added — add more' : 'Add to enquiry cart'}
+                {product.availability === 'Out of Stock' || product.stockQuantity === 0
+                  ? 'Out of Stock'
+                  : added ? 'Added — add more' : 'Add to enquiry cart'}
               </button>
               <a
                 href={`https://wa.me/919800312493?text=${whatsappText}`}
@@ -264,9 +364,39 @@ export const ProductDetail: React.FC = () => {
                 </button>
               </p>
             )}
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                onClick={() => shareProductOnWhatsApp(product)}
+                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#0B2545] hover:border-[#25D366]/60 border border-white/10 text-white font-semibold text-sm px-6 py-3 rounded-xl transition-colors"
+              >
+                <Share2 className="w-4 h-4 text-[#25D366]" /> Share on WhatsApp
+              </button>
+              <button
+                onClick={async () => setLinkCopied(await copyProductLink(product))}
+                className="flex-1 inline-flex items-center justify-center gap-2 bg-[#0B2545] hover:border-[#C99A3E]/60 border border-white/10 text-white font-semibold text-sm px-6 py-3 rounded-xl transition-colors"
+              >
+                {linkCopied ? <Check className="w-4 h-4 text-emerald-400" /> : <Link2 className="w-4 h-4 text-[#C99A3E]" />}
+                {linkCopied ? 'Link copied' : 'Copy link'}
+              </button>
+            </div>
           </div>
         </div>
+
+        <ProductReviews product={product} />
+        <RelatedProducts
+          product={product}
+          allProducts={allProducts}
+          onOpenQuickView={setQuickView}
+          onAddToCart={(prod) => addToCart(prod, 1)}
+        />
+        <RecentlyViewed
+          products={allProducts}
+          excludeId={product.id}
+          onOpenQuickView={setQuickView}
+          onAddToCart={(prod) => addToCart(prod, 1)}
+        />
       </main>
+      <ProductModal product={quickView} onClose={() => setQuickView(null)} onAddToCart={addToCart} />
       <CartDrawer />
     </div>
   );

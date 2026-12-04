@@ -23,6 +23,21 @@ export const supabase = createClient<Database>(
 );
 
 /**
+ * True when a Supabase error means the table does not exist yet (migration
+ * not run): Postgres 42P01, PostgREST PGRST205 (table not in schema cache),
+ * or a message saying the relation/table could not be found. Used to fail
+ * soft with a "run the migration" note instead of a raw error.
+ */
+export const isMissingTableError = (
+  error: { code?: string; message?: string } | null | undefined
+): boolean => {
+  if (!error) return false;
+  if (error.code === '42P01' || error.code === 'PGRST205') return true;
+  const message = error.message ?? '';
+  return /does not exist|could not find the table|schema cache/i.test(message);
+};
+
+/**
  * Returns a publicly accessible URL for product images.
  * Supports:
  * - Supabase storage paths (e.g. "store-images/cakes/xyz.jpg" or "cakes/xyz.jpg")

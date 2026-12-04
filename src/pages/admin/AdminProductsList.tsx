@@ -608,6 +608,11 @@ export const AdminProductsList: React.FC = () => {
                       {/* 4. Price */}
                       <td className="py-3.5 px-3 font-semibold text-[#C99A3E]">
                         {product.price}
+                        {product.stockQuantity != null && (
+                          <span className={`block text-[11px] font-bold mt-0.5 ${product.stockQuantity <= 5 ? 'text-amber-300' : 'text-white/50'}`}>
+                            {product.stockQuantity === 0 ? '⚠ Out of stock (0)' : product.stockQuantity <= 5 ? `⚠ Low stock: ${product.stockQuantity} left` : `Stock: ${product.stockQuantity}`}
+                          </span>
+                        )}
                       </td>
 
                       {/* 5. Featured Toggle */}
@@ -742,6 +747,11 @@ export const AdminProductsList: React.FC = () => {
                         </button>
                       </div>
                       <p className="text-xs text-[#C99A3E] font-bold mt-1">{product.price}</p>
+                      {product.stockQuantity != null && product.stockQuantity <= 5 && (
+                        <p className="text-[11px] text-amber-300 font-bold mt-0.5">
+                          ⚠ {product.stockQuantity === 0 ? 'Out of stock (0)' : `Low stock: ${product.stockQuantity} left`}
+                        </p>
+                      )}
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         <span className="text-[10px] px-2 py-0.5 rounded-md bg-[#071A36] text-white/70 border border-white/10">
                           {product.mainCategory}

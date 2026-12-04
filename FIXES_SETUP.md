@@ -26,11 +26,19 @@ coding — it is SQL pasting, dashboard settings, and catalogue cleanup.
       (UPI payment columns — **run this if you have not already**; the next
       migration also re-adds these columns, but running both keeps the
       database matching the repo history)
-   3. `supabase/migrations/20261204020000_fix_all_gaps.sql` ← **new, required**
+   3. `supabase/migrations/20261204020000_fix_all_gaps.sql` ← **required**
       Adds checkout columns (customer name/phone, pickup/delivery, address,
       needed date, notes), the `mark_order_paid_unverified` function that
       makes the customer's "I have paid" button work, admin read/update
       policies for the Orders page, and admin-only image-upload policies.
+   4. `supabase/migrations/20261204030000_top_bundle.sql` ← **new, required**
+      One combined migration for the top bundle + competitive features:
+      `site_settings` (offers banner, delivery charge, free-delivery limit,
+      Instagram link), `product_reviews`, `coupons`, `customer_addresses`,
+      order columns (`coupon_code`, `discount_amount`, `delivery_charge`,
+      `marketing_consent`), profile `marketing_consent`, product
+      `stock_quantity`, and admin read access to saved carts/profiles for
+      abandoned-cart reminders. No default coupon/offer is created.
 3. Each run should finish with "Success. No rows returned" (or similar).
    If you see an error mentioning `customer_orders` does not exist, the
    customer-login migration (step 1) has not run yet — run it first, then
@@ -127,3 +135,49 @@ Do this on the live site after steps 1–2 (and 3 if using Google):
 
 If "I have paid" reports a failure, the fix-all-gaps migration (section 1,
 step 3) has almost certainly not been run yet.
+
+
+## 6. Top bundle + competitive features (owner inputs)
+
+After running migration `20261204030000_top_bundle.sql`, set these in
+**Admin → Settings** (nothing is invented/defaulted in code):
+
+- [ ] **Offers banner:** text + optional link, then turn on "Show banner".
+- [ ] **Delivery charge (₹)** and **free delivery above (₹)** — leave
+      empty/0 for free delivery with no threshold. The charge applies only
+      to delivery orders and is included in the payable total, WhatsApp
+      message and saved order.
+- [ ] **Instagram link:** paste your profile URL
+      (`https://instagram.com/...`); the footer link stays hidden until set.
+- [ ] **Coupons:** create codes in Admin → Settings (percent or flat,
+      optional minimum order and expiry). Customers apply them in the cart;
+      discount is on priced items only.
+- [ ] **Google Analytics (optional):** create a GA4 property, then set
+      `VITE_GA_MEASUREMENT_ID` (looks like `G-XXXXXXXXXX`) in Vercel
+      environment variables and redeploy. Analytics loads only when this
+      is set.
+
+### How the new features work
+
+- **Reviews:** logged-in customers review from the product page; reviews
+  appear only after you approve them in **Admin → Reviews** (Reject
+  deletes). Star ratings then show on product cards.
+- **Bulk Price Editor (Admin → Bulk Price Editor):** set prices, stock
+  status and stock quantity for all products in one table, filter
+  "Price on Request only", Save All. CSV export/import (by product id or
+  name) with preview before applying — use this to fix the many
+  Price-on-Request products quickly.
+- **Stock quantity:** optional per product (empty = not tracked). 0 shows
+  Out of Stock, 1–5 shows "Only N left" + admin low-stock warnings. It is
+  **not auto-decremented** (orders are manual) — update it yourself.
+- **Abandoned carts (Admin → Abandoned Carts):** saved carts older than a
+  day from customers who ticked "WhatsApp me offers and cart reminders"
+  (at sign-up, checkout or in their profile). Clicking the WhatsApp link
+  opens a prefilled reminder — nothing is sent automatically.
+- **Invoices:** in **Admin → Orders**, open an order → Invoice to print
+  it, or send the invoice summary to the customer's WhatsApp.
+- **Customers also get:** Share on WhatsApp + copy link on products,
+  Reorder from order history, saved addresses (Account) that prefill
+  checkout, related products, recently viewed, bestsellers, search
+  suggestions, Hindi/English toggle, and an installable app (PWA) —
+  "Install App" appears in the navbar/footer when the browser supports it.

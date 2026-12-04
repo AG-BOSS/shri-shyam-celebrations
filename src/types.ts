@@ -18,6 +18,8 @@ export interface Product {
   isBestSeller?: boolean;
   isFeatured?: boolean;
   isNew?: boolean;
+  /** Tracked stock count; null/undefined = untracked. 0 = out of stock. */
+  stockQuantity?: number | null;
 }
 
 export interface CartItem {
@@ -30,6 +32,7 @@ export interface CustomerProfile {
   name: string | null;
   phone: string | null;
   address: string | null;
+  marketing_consent?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -60,8 +63,58 @@ export interface CustomerOrder {
   delivery_address?: string | null;
   needed_date?: string | null; // ISO date (YYYY-MM-DD)
   order_notes?: string | null;
+  // Top-bundle snapshot (20261204030000): coupon/delivery/consent at checkout.
+  coupon_code?: string | null;
+  discount_amount?: number | null;
+  delivery_charge?: number | null;
+  marketing_consent?: boolean | null;
   created_at: string;
   items: CustomerOrderItem[];
+}
+
+/** Discount coupon (coupons table; admin-managed, no default coupon). */
+export interface Coupon {
+  id: string;
+  code: string;
+  type: 'percent' | 'flat';
+  value: number;
+  min_order: number;
+  active: boolean;
+  expires_at: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** Delivery pricing from site_settings; 0 = disabled/free until admin sets. */
+export interface DeliverySettings {
+  deliveryCharge: number;
+  freeDeliveryAbove: number; // 0 = no free-delivery threshold
+}
+
+/** Admin-editable offers banner (site_settings key 'offers_banner'). */
+export interface OfferBannerSettings {
+  text: string;
+  link: string;
+  enabled: boolean;
+}
+
+/** A customer product review (product_reviews table). */
+export interface ProductReview {
+  id: string;
+  product_id: string;
+  product_name: string;
+  user_id: string;
+  customer_name: string;
+  rating: number; // 1-5
+  review: string;
+  approved: boolean;
+  created_at: string;
+}
+
+/** Aggregated approved-review rating for one product (for product cards). */
+export interface ReviewSummary {
+  average: number;
+  count: number;
 }
 
 export type CelebrationType = 'Birthday' | 'Anniversary' | 'Baby Shower' | 'Engagement' | 'Wedding' | 'Other';

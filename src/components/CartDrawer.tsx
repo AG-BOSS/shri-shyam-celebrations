@@ -25,7 +25,11 @@ import {
 } from '../services/customerService';
 import type { CheckoutDetails } from '../services/customerService';
 import { Link } from 'react-router-dom';
-import type { CartItem } from '../types';
+import type { CartItem, Coupon, DeliverySettings } from '../types';
+import { validateCoupon, computeDiscount } from '../services/couponService';
+import { fetchDeliverySettings, computeDeliveryCharge } from '../services/siteSettingsService';
+import { fetchDefaultAddress } from '../services/addressService';
+import { useLanguage } from '../context/LanguageContext';
 
 type CheckoutFieldErrors = Partial<
   Record<'customerName' | 'customerPhone' | 'deliveryAddress' | 'neededDate', string>
@@ -84,7 +88,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart: propOnClearCart
 }) => {
   const cart = useCart();
-  const { user, profile } = useCustomerAuth();
+  const { user, profile, updateProfile } = useCustomerAuth();
+  const { t } = useLanguage();
 
   // Support both context and props
   const isOpen = propIsOpen !== undefined ? propIsOpen : cart.isOpen;
@@ -117,6 +122,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [neededDate, setNeededDate] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [checkoutErrors, setCheckoutErrors] = useState<CheckoutFieldErrors>({});
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deliverySettings, setDeliverySettings] = useState<DeliverySettings>({
+    deliveryCharge: 0,
+    freeDeliveryAbove: 0
+  });
 
   // Prefill from the saved customer profile (or sign-up details) without
   // overwriting anything the customer has already typed.
@@ -132,6 +146,32 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     if (profilePhone) setCustomerPhone((prev) => prev || profilePhone);
     if (profileAddress) setDeliveryAddress((prev) => prev || profileAddress);
   }, [profile, user]);
+
+  useEffect(() => {
+    if (profile?.marketing_consent) setMarketingConsent(true);
+  }, [profile]);
+
+  // Delivery pricing from admin settings (0 until owner sets it).
+  useEffect(() => {
+    let cancelled = false;
+    fetchDeliverySettings().then(({ settings }) => {
+      if (!cancelled) setDeliverySettings(settings);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Prefill checkout from the customer's default saved address (empty fields only).
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    fetchDefaultAddress(user.id).then((address) => {
+      if (cancelled || !address) return;
+      if (address.name) setCustomerName((prev) => prev || address.name!);
+      if (address.phone) setCustomerPhone((prev) => prev || address.phone!);
+      if (address.address) setDeliveryAddress((prev) => prev || address.address);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user]);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -170,6 +210,41 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     (acc, item) => acc + item.product.numericPrice * item.quantity,
     0
   );
+
+  const couponMeetsMinimum =
+    appliedCoupon !== null && knownSubtotal >= (appliedCoupon.min_order || 0);
+  const discountAmount =
+    appliedCoupon && couponMeetsMinimum ? computeDiscount(appliedCoupon, knownSubtotal) : 0;
+  const deliveryChargeAmount = computeDeliveryCharge(
+    deliverySettings,
+    fulfilmentType,
+    Math.max(0, knownSubtotal - discountAmount)
+  );
+  const payableTotal = Math.max(0, knownSubtotal - discountAmount + deliveryChargeAmount);
+
+  const handleApplyCoupon = async () => {
+    if (couponBusy) return;
+    setCouponBusy(true);
+    setCouponMsg(null);
+    const result = await validateCoupon(couponInput, knownSubtotal);
+    setCouponBusy(false);
+    if (result.coupon) {
+      setAppliedCoupon(result.coupon);
+      setCouponMsg({
+        ok: true,
+        text: `Coupon ${result.coupon.code} applied — you save ₹${result.discount.toLocaleString('en-IN')}.`
+      });
+    } else {
+      setAppliedCoupon(null);
+      setCouponMsg({ ok: false, text: result.error ?? 'This coupon code is not valid.' });
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponMsg(null);
+  };
 
   const clearCheckoutError = (field: keyof CheckoutFieldErrors) => {
     setCheckoutErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
@@ -215,7 +290,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       fulfilmentType,
       ...(fulfilmentType === 'delivery' ? { deliveryAddress: address } : {}),
       ...(neededDate ? { neededDate } : {}),
-      ...(orderNotes.trim() ? { orderNotes: orderNotes.trim() } : {})
+      ...(orderNotes.trim() ? { orderNotes: orderNotes.trim() } : {}),
+      ...(appliedCoupon && discountAmount > 0
+        ? { couponCode: appliedCoupon.code, discountAmount }
+        : {}),
+      ...(deliveryChargeAmount > 0 ? { deliveryCharge: deliveryChargeAmount } : {}),
+      marketingConsent
     };
   };
 
@@ -265,6 +345,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       summaryBlock += `\n*Estimated Price:* Price on Request (To be confirmed by store)`;
     }
 
+    if (appliedCoupon && discountAmount > 0) {
+      summaryBlock += `\n*Coupon ${appliedCoupon.code}:* -₹${discountAmount.toLocaleString('en-IN')}`;
+    }
+    if (checkout.fulfilmentType === 'delivery') {
+      summaryBlock += deliveryChargeAmount > 0
+        ? `\n*Delivery Charge:* ₹${deliveryChargeAmount.toLocaleString('en-IN')}`
+        : `\n*Delivery Charge:* Free`;
+    }
+    if (pricedItems.length > 0) {
+      summaryBlock += `\n*Payable Total (known items):* ₹${payableTotal.toLocaleString('en-IN')}`;
+    }
+
     const detailsLines = [
       '*My Details:*',
       `Name: ${checkout.customerName}`,
@@ -298,10 +390,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     // Logged-in customers: save this enquiry to their order history.
     // Done after window.open so popup blockers never eat the WhatsApp tab.
     if (user) {
+      if (marketingConsent && !profile?.marketing_consent) {
+        void updateProfile({ marketing_consent: true });
+      }
       void saveCustomerOrder(
         user.id,
         items,
-        pricedItems.length > 0 ? knownSubtotal : null,
+        pricedItems.length > 0 ? payableTotal : null,
         checkout
       ).then(
         (saved) => setOrderSavedNotice(saved)
@@ -315,7 +410,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // UPI payments: Pay Now opens GPay / PhonePe / any UPI app via deep link.
   const upiId = (import.meta.env.VITE_UPI_ID as string | undefined)?.trim() ?? '';
   const upiConfigured = upiId.includes('@') && !upiId.startsWith('your-upi-id');
-  const canPayOnline = items.length > 0 && requestItems.length === 0 && knownSubtotal > 0;
+  const canPayOnline = items.length > 0 && requestItems.length === 0 && payableTotal > 0;
 
   const upiLink = (scheme: string) => {
     const ref = paymentOrderId ? paymentOrderId.slice(0, 8) : '';
@@ -343,7 +438,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     setPaymentBusy(true);
-    const orderId = await createUpiPaymentOrder(user.id, items, knownSubtotal, checkout);
+    if (marketingConsent && !profile?.marketing_consent) {
+      void updateProfile({ marketing_consent: true });
+    }
+    const orderId = await createUpiPaymentOrder(user.id, items, payableTotal, checkout);
     setPaymentBusy(false);
     if (!orderId) {
       setPaymentError(
@@ -352,7 +450,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     setPaymentOrderId(orderId);
-    setPaymentAmount(knownSubtotal);
+    setPaymentAmount(payableTotal);
     setPaymentMethod('upi');
     setUtr('');
     setPaymentSheetOpen(true);
@@ -439,7 +537,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
               <div>
                 <h2 id="cart-drawer-heading" className="font-serif-display font-bold text-base sm:text-lg text-white">
-                  YOUR ENQUIRY CART
+                  {t('cart.title')}
                 </h2>
                 <p className="text-xs text-gray-300">
                   {totalItems} {totalItems === 1 ? 'Item' : 'Items'} selected ({items.length} {items.length === 1 ? 'product' : 'products'})
@@ -487,7 +585,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-serif-display font-semibold text-lg text-white">
-                    Your enquiry cart is empty.
+                    {t('cart.empty')}
                   </h3>
                   <p className="text-xs sm:text-sm text-gray-400 max-w-xs mx-auto leading-relaxed">
                     Browse our products and add items you're interested in to send a combined WhatsApp enquiry.
@@ -499,7 +597,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] font-bold text-xs sm:text-sm px-6 py-3 rounded-xl shadow-lg transition-transform active:scale-95"
                 >
                   <Package className="w-4 h-4" />
-                  <span>Browse Products</span>
+                  <span>{t('cart.browseProducts')}</span>
                 </button>
               </div>
             ) : (
@@ -663,11 +761,76 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
 
 
+              {/* Coupon + payable breakdown */}
+              <div className="space-y-2.5 bg-[#071A36] p-3.5 rounded-xl border border-white/10">
+                {appliedCoupon ? (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-emerald-300">
+                      Coupon {appliedCoupon.code} applied
+                      {discountAmount > 0 ? ` — saving ₹${discountAmount.toLocaleString('en-IN')}` : ''}
+                    </span>
+                    <button type="button" onClick={handleRemoveCoupon}
+                      className="text-gray-300 hover:text-white font-semibold underline shrink-0">
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      value={couponInput}
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                      placeholder="Coupon code"
+                      aria-label="Coupon code"
+                      className="flex-1 min-w-0 bg-[#0B2545] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E] uppercase"
+                    />
+                    <button type="button" onClick={handleApplyCoupon} disabled={couponBusy || !couponInput.trim()}
+                      className="shrink-0 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] font-bold text-xs px-4 py-2.5 rounded-xl transition-colors">
+                      {couponBusy ? 'Checking…' : 'Apply'}
+                    </button>
+                  </div>
+                )}
+                {couponMsg && (
+                  <p role="status" className={`text-[11px] ${couponMsg.ok ? 'text-emerald-300' : 'text-red-300'}`}>
+                    {couponMsg.text}
+                  </p>
+                )}
+                {appliedCoupon && !couponMeetsMinimum && (
+                  <p className="text-[11px] text-amber-300">
+                    Coupon {appliedCoupon.code} needs a minimum order of ₹{Number(appliedCoupon.min_order).toLocaleString('en-IN')} — add more priced items to use it.
+                  </p>
+                )}
+                {discountAmount > 0 && (
+                  <div className="flex items-center justify-between text-xs text-emerald-300">
+                    <span>Coupon discount:</span>
+                    <span className="font-bold">−₹{discountAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {fulfilmentType === 'delivery' && (
+                  <div className="flex items-center justify-between text-xs text-gray-300">
+                    <span>Delivery charge:</span>
+                    <span className="font-bold text-white">
+                      {deliveryChargeAmount > 0 ? `₹${deliveryChargeAmount.toLocaleString('en-IN')}` : 'Free'}
+                    </span>
+                  </div>
+                )}
+                {fulfilmentType === 'delivery' && deliverySettings.deliveryCharge > 0 && deliverySettings.freeDeliveryAbove > 0 && deliveryChargeAmount > 0 && (
+                  <p className="text-[11px] text-gray-400">
+                    Free delivery on orders above ₹{deliverySettings.freeDeliveryAbove.toLocaleString('en-IN')}.
+                  </p>
+                )}
+                {pricedItems.length > 0 && (
+                  <div className="flex items-center justify-between text-sm pt-1.5 border-t border-white/10">
+                    <span className="font-semibold text-gray-200">Payable total{requestItems.length > 0 ? ' (known items)' : ''}:</span>
+                    <span className="font-extrabold text-[#C99A3E]">₹{payableTotal.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+              </div>
+
               {/* Checkout Details Form (before Pay / WhatsApp) */}
               <div className="space-y-3 bg-[#071A36] p-3.5 rounded-xl border border-white/10">
                 <div>
                   <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                    Your Details
+                    {t('cart.yourDetails')}
                   </h3>
                   <p className="text-[11px] text-gray-400 mt-0.5">
                     We need your name and phone number so the shop can confirm price,
@@ -742,7 +905,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           : 'bg-[#0B2545] text-gray-300 border-white/15 hover:border-[#C99A3E]/60'
                       }`}
                     >
-                      Pickup from Store
+                      {t('cart.pickup')}
                     </button>
                     <button
                       type="button"
@@ -754,7 +917,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           : 'bg-[#0B2545] text-gray-300 border-white/15 hover:border-[#C99A3E]/60'
                       }`}
                     >
-                      Home Delivery
+                      {t('cart.delivery')}
                     </button>
                   </div>
                 </div>
@@ -834,6 +997,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 </div>
               </div>
+
+              <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-gray-300 leading-relaxed px-1">
+                <input
+                  type="checkbox"
+                  checked={marketingConsent}
+                  onChange={(e) => setMarketingConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#C99A3E] shrink-0"
+                />
+                <span>WhatsApp me offers and cart reminders (optional)</span>
+              </label>
 
               {!user && (
                 <p className="text-[11px] text-center text-gray-300">
@@ -930,7 +1103,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <CreditCard className="w-4 h-4 shrink-0" />
                     )}
                     <span>
-                      Pay Now{canPayOnline ? ` ₹${knownSubtotal.toLocaleString('en-IN')}` : ''} (UPI)
+                      Pay Now{canPayOnline ? ` ₹${payableTotal.toLocaleString('en-IN')}` : ''} (UPI)
                     </span>
                   </button>
                 )}
@@ -953,7 +1126,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 >
                   <MessageSquare className="w-4 h-4 fill-white shrink-0" />
                   <span>
-                    Enquire on WhatsApp ({totalItems} {totalItems === 1 ? 'Item' : 'Items'})
+                    {t('cart.enquireWhatsApp')} ({totalItems} {totalItems === 1 ? 'Item' : 'Items'})
                   </span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
@@ -965,7 +1138,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     aria-label="Continue shopping and keep cart"
                     className="text-xs font-semibold text-gray-300 hover:text-white py-1.5 px-3 rounded-lg hover:bg-white/5 transition-colors"
                   >
-                    Continue Shopping
+                    {t('cart.continueShopping')}
                   </button>
 
                   {!showClearConfirm ? (
@@ -974,7 +1147,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       aria-label="Clear all items in cart"
                       className="text-xs text-gray-400 hover:text-[#C2185B] py-1.5 px-3 rounded-lg hover:bg-white/5 transition-colors"
                     >
-                      Clear Cart
+                      {t('cart.clearCart')}
                     </button>
                   ) : (
                     /* Clear Confirmation Inline Step */

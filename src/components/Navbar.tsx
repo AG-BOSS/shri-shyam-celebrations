@@ -2,31 +2,40 @@ import React, { useState } from 'react';
 import { ShoppingBag, Search, Menu, X, Phone, MessageSquare, Sparkles, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
+import { useLanguage } from '../context/LanguageContext';
+import { SearchSuggestions } from './SearchSuggestions';
+import { InstallAppButton } from './InstallAppButton';
+import type { Product } from '../types';
 
 interface NavbarProps {
   cartCount: number;
   onOpenCart: () => void;
   onSearchChange: (query: string) => void;
   searchQuery: string;
+  products?: Product[];
+  onSelectProduct?: (product: Product) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   cartCount,
   onOpenCart,
   onSearchChange,
-  searchQuery
+  searchQuery,
+  products = [],
+  onSelectProduct
 }) => {
   const { user, displayName } = useCustomerAuth();
+  const { lang, toggleLang, t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showSearchInput, setShowSearchInput] = useState(false);
 
   const navLinks = [
-    { name: 'Home', href: '#hero' },
-    { name: 'Categories', href: '#categories' },
-    { name: 'Featured', href: '#featured' },
-    { name: 'Themes', href: '#themes' },
-    { name: 'Shop', href: '#shop' },
-    { name: 'Location', href: '#location' },
+    { name: t('nav.home'), href: '#hero' },
+    { name: t('nav.categories'), href: '#categories' },
+    { name: t('nav.featured'), href: '#featured' },
+    { name: t('nav.themes'), href: '#themes' },
+    { name: t('nav.shop'), href: '#shop' },
+    { name: t('nav.location'), href: '#location' },
   ];
 
   const handleWhatsAppDirect = () => {
@@ -40,7 +49,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="bg-gradient-to-r from-[#071A36] via-[#C99A3E]/20 to-[#071A36] text-[#F8F3E8] text-xs py-1.5 px-4 text-center border-b border-[#C99A3E]/20 hidden md:flex items-center justify-between">
         <div className="flex items-center gap-2 text-[#C99A3E] font-medium">
           <Sparkles className="w-3.5 h-3.5 text-[#C99A3E] animate-pulse" />
-          <span>EVERY CELEBRATION MADE SPECIAL</span>
+          <span>{t('nav.tagline')}</span>
         </div>
         <div className="flex items-center gap-6 text-xs text-[#F8F3E8]/80">
           <span>📍 Just Opposite Agarwal & Sons Grocery</span>
@@ -97,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="relative flex items-center min-w-0">
                 <input
                   type="text"
-                  placeholder="Search party items..."
+                  placeholder={t('nav.searchPlaceholder')}
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
                   className="bg-[#0B2545] border border-[#C99A3E]/40 text-xs sm:text-sm text-white rounded-full py-1.5 pl-9 pr-8 focus:outline-none focus:border-[#C99A3E] w-32 min-[420px]:w-44 sm:w-56 lg:w-72 max-w-[52vw] transition-all"
@@ -113,6 +122,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <X className="w-4 h-4" />
                 </button>
+                <SearchSuggestions
+                  query={searchQuery}
+                  products={products}
+                  onSelect={(product) => {
+                    setShowSearchInput(false);
+                    onSearchChange('');
+                    onSelectProduct?.(product);
+                  }}
+                />
               </div>
             ) : (
               <button
@@ -130,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               className={`${showSearchInput ? 'hidden xl:flex' : 'hidden sm:flex'} items-center gap-2 bg-gradient-to-r from-[#25D366] to-[#128C7E] hover:from-[#20ba5a] hover:to-[#0e7569] text-white text-xs font-semibold px-3.5 py-2 rounded-full shadow-md hover:shadow-lg transition-all transform hover:-translate-y-0.5`}
             >
               <MessageSquare className="w-4 h-4 fill-white" />
-              <span>WhatsApp Us</span>
+              <span>{t('nav.whatsappUs')}</span>
             </button>
 
             {/* Customer Login / Account */}
@@ -141,9 +159,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <User className="w-4 h-4 text-[#C99A3E]" />
               <span className="max-w-[90px] truncate">
-                {user ? (displayName?.split(' ')[0] || 'Account') : 'Login'}
+                {user ? (displayName?.split(' ')[0] || t('nav.account')) : t('nav.login')}
               </span>
             </Link>
+
+            {/* Language toggle EN / Hindi */}
+            <button
+              onClick={toggleLang}
+              aria-label={lang === 'en' ? 'Switch to Hindi' : 'Switch to English'}
+              className="py-1.5 px-2.5 text-xs font-bold text-[#F8F3E8] bg-[#0B2545] hover:bg-[#C99A3E]/20 border border-[#C99A3E]/40 rounded-full transition-all shrink-0"
+            >
+              {lang === 'en' ? 'हिंदी' : 'EN'}
+            </button>
+            <InstallAppButton />
 
             {/* Cart Drawer Trigger */}
             <button

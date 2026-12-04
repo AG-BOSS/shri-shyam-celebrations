@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { useLanguage } from '../context/LanguageContext';
 import type { Product } from '../types';
 import { ProductModal } from './ProductModal';
 import { ProductCard } from './ProductCard';
@@ -31,6 +32,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
   onSearchChange,
   isLoading = false
 }) => {
+  const { t } = useLanguage();
   const [selectedProductModal, setSelectedProductModal] = useState<Product | null>(null);
   const [activeSubcategory, setActiveSubcategory] = useState<string>(selectedSubCategoryFilter || 'All');
   const [availabilityFilter, setAvailabilityFilter] = useState<'All' | 'In Stock' | 'Available on Order'>('All');
@@ -210,11 +212,11 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
           </div>
 
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-serif-display font-bold text-white tracking-tight">
-            Shop Our <span className="gold-gradient-text">Celebration Collection</span>
+            {t('shop.heading')}
           </h2>
 
           <p className="text-gray-300 text-sm sm:text-base leading-relaxed">
-            Explore balloons, cake accessories, birthday banners, lighting, and disposable party tableware. Tap any item to view details or enquire directly on WhatsApp.
+            {t('shop.subheading')}
           </p>
 
           {/* Store Location & Catalog Status Badges */}
@@ -339,7 +341,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
           <div className="md:col-span-6 relative">
             <input
               type="text"
-              placeholder="Search balloons, banners, candles, plates, stands..."
+              placeholder={t('shop.searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               aria-label="Search catalog items"

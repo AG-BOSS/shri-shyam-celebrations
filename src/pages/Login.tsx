@@ -24,6 +24,7 @@ export const Login: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -99,7 +100,7 @@ export const Login: React.FC = () => {
         if (!result.success) setError(result.error ?? 'Could not send reset email.');
         else setNotice('Password reset link sent. Please check your email inbox.');
       } else if (mode === 'signup') {
-        const result = await signUp({ name, phone, email, password });
+        const result = await signUp({ name, phone, email, password, marketingConsent });
         if (!result.success) setError(result.error ?? 'Could not create your account.');
         else if (result.needsEmailConfirmation) {
           setNotice(
@@ -284,6 +285,18 @@ export const Login: React.FC = () => {
                   className={inputClass}
                 />
               </div>
+            )}
+
+            {mode === 'signup' && (
+              <label className="flex items-start gap-2.5 cursor-pointer select-none text-xs text-gray-300 leading-relaxed">
+                <input
+                  type="checkbox"
+                  checked={marketingConsent}
+                  onChange={(e) => setMarketingConsent(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#C99A3E] shrink-0"
+                />
+                <span>WhatsApp me offers and cart reminders (optional)</span>
+              </label>
             )}
 
             <button

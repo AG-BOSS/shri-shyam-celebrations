@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Navbar } from '../components/Navbar';
+import { OffersBanner } from '../components/OffersBanner';
 import { Hero } from '../components/Hero';
 import { CategorySection } from '../components/CategorySection';
 import { FeaturedProducts } from '../components/FeaturedProducts';
@@ -14,6 +15,10 @@ import { Footer } from '../components/Footer';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { CartDrawer } from '../components/CartDrawer';
 import { ProductModal } from '../components/ProductModal';
+import { TrustStrip } from '../components/TrustStrip';
+import { BestsellersSection } from '../components/BestsellersSection';
+import { RecentlyViewed } from '../components/RecentlyViewed';
+import { MobileBottomBar } from '../components/MobileBottomBar';
 import { fetchProducts, type BackendStatus } from '../services/productService';
 import { useCart } from '../context/CartContext';
 import type { Product } from '../types';
@@ -98,12 +103,18 @@ export function CustomerHome() {
         onOpenCart={openCart}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        products={products}
+        onSelectProduct={setFeaturedQuickViewProduct}
       />
+
+      {/* Admin-editable offers banner (hidden unless set in Admin → Settings) */}
+      <OffersBanner />
 
       {/* Main Content Sections */}
       <main>
         {/* 2. Hero Section */}
         <Hero onExploreClick={handleViewAllProducts} />
+        <TrustStrip />
 
         {/* 3. Shop by Category (Dynamic Counts) */}
         {isLoading ? (
@@ -151,6 +162,17 @@ export function CustomerHome() {
               onViewAllProducts={handleViewAllProducts}
             />
 
+            <BestsellersSection
+              products={products}
+              onOpenQuickView={setFeaturedQuickViewProduct}
+              onAddToCart={addToCart}
+            />
+            <RecentlyViewed
+              products={products}
+              onOpenQuickView={setFeaturedQuickViewProduct}
+              onAddToCart={addToCart}
+            />
+
             {/* 5. Birthday / Celebration Themes (Subcategory Discovery) */}
             <CelebrationThemes
               products={products}
@@ -196,6 +218,9 @@ export function CustomerHome() {
 
       {/* 12. Footer with Interactive Cart & Department Links */}
       <Footer onSelectCategoryFilter={handleSelectCategory} />
+
+      <div className="h-16 md:hidden" aria-hidden="true" />
+      <MobileBottomBar cartCount={cartCount} onOpenCart={openCart} />
 
       {/* Floating Action WhatsApp Button */}
       <WhatsAppButton />

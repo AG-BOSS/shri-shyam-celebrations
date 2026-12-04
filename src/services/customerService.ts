@@ -26,6 +26,11 @@ export interface CheckoutDetails {
   deliveryAddress?: string;
   neededDate?: string; // ISO date (YYYY-MM-DD)
   orderNotes?: string;
+  // Top-bundle snapshot: coupon/delivery/consent chosen at checkout.
+  couponCode?: string;
+  discountAmount?: number;
+  deliveryCharge?: number;
+  marketingConsent?: boolean;
 }
 
 function checkoutToColumns(checkout: CheckoutDetails) {
@@ -38,6 +43,15 @@ function checkoutToColumns(checkout: CheckoutDetails) {
       checkout.fulfilmentType === 'delivery' ? clean(checkout.deliveryAddress) : null,
     needed_date: clean(checkout.neededDate),
     order_notes: clean(checkout.orderNotes)
+  };
+}
+
+function topBundleToColumns(checkout: CheckoutDetails) {
+  return {
+    coupon_code: checkout.couponCode?.trim() || null,
+    discount_amount: checkout.discountAmount ?? null,
+    delivery_charge: checkout.deliveryCharge ?? null,
+    marketing_consent: checkout.marketingConsent ?? null
   };
 }
 
@@ -57,14 +71,21 @@ export async function fetchCustomerProfile(userId: string): Promise<CustomerProf
 
 export async function upsertCustomerProfile(
   userId: string,
-  fields: { name?: string | null; phone?: string | null; address?: string | null }
+  fields: { name?: string | null; phone?: string | null; address?: string | null; marketing_consent?: boolean }
 ): Promise<{ profile: CustomerProfile | null; error?: string }> {
   if (!isSupabaseConfigured()) return { profile: null, error: 'Accounts are not set up yet.' };
-  const { data, error } = await supabase
-    .from('customer_profiles')
-    .upsert({ id: userId, ...fields }, { onConflict: 'id' })
-    .select('*')
-    .single();
+  const attempt = async (payload: Record<string, unknown>) =>
+    supabase
+      .from('customer_profiles')
+      .upsert({ id: userId, ...payload } as never, { onConflict: 'id' })
+      .select('*')
+      .single();
+  let { data, error } = await attempt(fields);
+  if (error && 'marketing_consent' in fields) {
+    // marketing_consent column may not exist until 20261204030000 runs.
+    const { marketing_consent: _ignored, ...rest } = fields;
+    ({ data, error } = await attempt(rest));
+  }
   if (error) {
     warn('upsertCustomerProfile', error.message);
     return { profile: null, error: error.message };
@@ -95,7 +116,8 @@ function snapshotToProduct(snapshot: Json, productId: string): Product | null {
     image: str(p.image, ''),
     isBestSeller: p.isBestSeller === true,
     isFeatured: p.isFeatured === true,
-    isNew: p.isNew === true
+    isNew: p.isNew === true,
+    stockQuantity: typeof p.stockQuantity === 'number' ? p.stockQuantity : null
   };
 }
 
@@ -178,15 +200,19 @@ async function insertCustomerOrder(
   try {
     const base = { user_id: userId, status, total_known_value: totalKnownValue };
     const checkoutColumns = checkout ? checkoutToColumns(checkout) : null;
+    const topBundleColumns = checkout ? topBundleToColumns(checkout) : null;
     // Degrade gracefully if a migration has not been run yet: try the full
-    // row first, then drop the checkout columns, then the payment columns,
-    // so the order itself is still recorded either way.
-    const attempts: CustomerOrderInsert[] = [
-      { ...base, ...(paymentFields ?? {}), ...(checkoutColumns ?? {}) }
-    ];
-    if (checkoutColumns) attempts.push({ ...base, ...(paymentFields ?? {}) });
-    if (paymentFields) attempts.push({ ...base, ...(checkoutColumns ?? {}) });
-    if (checkoutColumns || paymentFields) attempts.push({ ...base });
+    // row first, then progressively drop the top-bundle columns, checkout
+    // columns and payment columns, so the order itself is still recorded.
+    const groups = [paymentFields ?? {}, checkoutColumns ?? {}, topBundleColumns ?? {}];
+    const attempts: CustomerOrderInsert[] = [];
+    for (let mask = 0b111; mask >= 0; mask--) {
+      const payload: Record<string, unknown> = { ...base };
+      groups.forEach((group, i) => {
+        if (mask & (1 << (2 - i))) Object.assign(payload, group);
+      });
+      attempts.push(payload as CustomerOrderInsert);
+    }
     const uniqueAttempts = attempts.filter(
       (payload, index) =>
         attempts.findIndex((p) => JSON.stringify(p) === JSON.stringify(payload)) === index
@@ -345,6 +371,10 @@ export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder
     delivery_address: order.delivery_address ?? null,
     needed_date: order.needed_date ?? null,
     order_notes: order.order_notes ?? null,
+    coupon_code: order.coupon_code ?? null,
+    discount_amount: order.discount_amount ?? null,
+    delivery_charge: order.delivery_charge ?? null,
+    marketing_consent: order.marketing_consent ?? null,
     created_at: order.created_at,
     items: (orderItems ?? []).filter((i) => i.order_id === order.id)
   }));

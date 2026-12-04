@@ -72,6 +72,7 @@ export interface Database {
           unit: string | null
           availability: string
           in_stock: boolean
+          stock_quantity: number | null
           image_url: string | null
           is_best_seller: boolean
           is_new: boolean
@@ -90,6 +91,7 @@ export interface Database {
           unit?: string | null
           availability?: string
           in_stock?: boolean
+          stock_quantity?: number | null
           image_url?: string | null
           is_best_seller?: boolean
           is_new?: boolean
@@ -108,6 +110,7 @@ export interface Database {
           unit?: string | null
           availability?: string
           in_stock?: boolean
+          stock_quantity?: number | null
           image_url?: string | null
           is_best_seller?: boolean
           is_new?: boolean
@@ -147,6 +150,7 @@ export interface Database {
           name: string | null
           phone: string | null
           address: string | null
+          marketing_consent: boolean
           created_at: string
           updated_at: string
         }
@@ -155,6 +159,7 @@ export interface Database {
           name?: string | null
           phone?: string | null
           address?: string | null
+          marketing_consent?: boolean
           created_at?: string
           updated_at?: string
         }
@@ -163,6 +168,7 @@ export interface Database {
           name?: string | null
           phone?: string | null
           address?: string | null
+          marketing_consent?: boolean
           created_at?: string
           updated_at?: string
         }
@@ -210,6 +216,10 @@ export interface Database {
           delivery_address: string | null
           needed_date: string | null
           order_notes: string | null
+          coupon_code: string | null
+          discount_amount: number | null
+          delivery_charge: number | null
+          marketing_consent: boolean | null
           created_at: string
           updated_at: string
         }
@@ -227,6 +237,10 @@ export interface Database {
           delivery_address?: string | null
           needed_date?: string | null
           order_notes?: string | null
+          coupon_code?: string | null
+          discount_amount?: number | null
+          delivery_charge?: number | null
+          marketing_consent?: boolean | null
           created_at?: string
           updated_at?: string
         }
@@ -244,6 +258,10 @@ export interface Database {
           delivery_address?: string | null
           needed_date?: string | null
           order_notes?: string | null
+          coupon_code?: string | null
+          discount_amount?: number | null
+          delivery_charge?: number | null
+          marketing_consent?: boolean | null
           created_at?: string
           updated_at?: string
         }
@@ -276,6 +294,132 @@ export interface Database {
           unit?: string | null
           price?: number | null
           image_url?: string | null
+        }
+        Relationships: []
+      }
+      site_settings: {
+        Row: {
+          key: string
+          value: Json
+          updated_at: string
+        }
+        Insert: {
+          key: string
+          value: Json
+          updated_at?: string
+        }
+        Update: {
+          key?: string
+          value?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      product_reviews: {
+        Row: {
+          id: string
+          product_id: string
+          product_name: string
+          user_id: string
+          customer_name: string
+          rating: number
+          review: string
+          approved: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          product_id: string
+          product_name: string
+          user_id: string
+          customer_name: string
+          rating: number
+          review: string
+          approved?: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          product_id?: string
+          product_name?: string
+          user_id?: string
+          customer_name?: string
+          rating?: number
+          review?: string
+          approved?: boolean
+          created_at?: string
+        }
+        Relationships: []
+      }
+      coupons: {
+        Row: {
+          id: string
+          code: string
+          type: string
+          value: number
+          min_order: number
+          active: boolean
+          expires_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          code: string
+          type: string
+          value: number
+          min_order?: number
+          active?: boolean
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          code?: string
+          type?: string
+          value?: number
+          min_order?: number
+          active?: boolean
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      customer_addresses: {
+        Row: {
+          id: string
+          user_id: string
+          label: string | null
+          name: string | null
+          phone: string | null
+          address: string
+          is_default: boolean
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          label?: string | null
+          name?: string | null
+          phone?: string | null
+          address: string
+          is_default?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          label?: string | null
+          name?: string | null
+          phone?: string | null
+          address?: string
+          is_default?: boolean
+          created_at?: string
+          updated_at?: string
         }
         Relationships: []
       }

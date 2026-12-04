@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
-import type { Product } from '../types';
-import { MessageSquare, Eye, ShoppingBag, Sparkles, Check, Clock, AlertCircle, Heart } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import type { Product, ReviewSummary } from '../types';
+import { MessageSquare, Eye, ShoppingBag, Sparkles, Check, Clock, AlertCircle, Heart, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWishlist } from '../context/WishlistContext';
+import { useLanguage } from '../context/LanguageContext';
+import { shareProductOnWhatsApp } from '../lib/shareProduct';
+import { fetchReviewSummaries } from '../services/reviewService';
+import { StarRating } from './StarRating';
 
 interface ProductCardProps {
   product: Product;
@@ -17,12 +21,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 }) => {
   const [justAdded, setJustAdded] = useState(false);
   const wishlist = useWishlist();
+  const { t } = useLanguage();
   const inWishlist = wishlist.has(product.id);
+  const [ratingSummary, setRatingSummary] = useState<ReviewSummary | null>(null);
+
+  // Shared cached fetch of all approved ratings (no per-card query).
+  useEffect(() => {
+    let cancelled = false;
+    fetchReviewSummaries().then((summaries) => {
+      if (!cancelled) setRatingSummary(summaries.get(product.id) ?? null);
+    });
+    return () => { cancelled = true; };
+  }, [product.id]);
 
   // Availability is the source of truth: 'Available on Order' products are
   // orderable even though inStock is false for them (not on the shelf yet).
   // Only 'Out of Stock' disables adding to cart.
-  const isOutOfStock = product.availability === 'Out of Stock';
+  const isOutOfStock = product.availability === 'Out of Stock' || product.stockQuantity === 0;
+  const isLowStock = product.stockQuantity != null && product.stockQuantity > 0 && product.stockQuantity <= 5;
   const isAvailableOnOrder = product.availability === 'Available on Order';
   const isInStock = product.availability === 'In Stock';
   const isPriceOnRequest = product.price === 'Price on Request' || product.numericPrice <= 0;
@@ -97,6 +113,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         />
         </Link>
 
+        {/* Share on WhatsApp */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            shareProductOnWhatsApp(product);
+          }}
+          aria-label={`Share ${product.name} on WhatsApp`}
+          title="Share on WhatsApp"
+          className="absolute bottom-2.5 right-[3.25rem] z-10 w-9 h-9 rounded-full flex items-center justify-center border backdrop-blur-md shadow-md transition-all active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#C99A3E] bg-[#071A36]/90 border-[#C99A3E]/40 text-gray-200 hover:text-[#25D366] hover:border-[#25D366]/60"
+        >
+          <Share2 className="w-4 h-4" />
+        </button>
+
         {/* Wishlist heart toggle */}
         <button
           type="button"
@@ -145,10 +175,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <span>{product.availability}</span>
         </span>
 
+        {isLowStock && (
+          <span className="absolute bottom-2.5 left-2.5 z-10 bg-amber-950/90 border border-amber-500/50 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm">
+            Only {product.stockQuantity} left
+          </span>
+        )}
+
         {/* Quick View Hover Indicator */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 backdrop-blur-[1px] pointer-events-none">
           <span className="inline-flex items-center gap-1.5 bg-[#071A36]/90 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full border border-[#C99A3E]/60 shadow-xl">
-            <Eye className="w-3.5 h-3.5 text-[#C99A3E]" /> Quick View
+            <Eye className="w-3.5 h-3.5 text-[#C99A3E]" /> {t('product.quickView')}
           </span>
         </div>
       </div>
@@ -181,7 +217,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {isPriceOnRequest ? (
               <div className="inline-flex items-center gap-1.5 bg-[#0B2545] border border-[#C99A3E]/30 text-[#C99A3E] font-bold text-xs px-2.5 py-1 rounded-md">
                 <Sparkles className="w-3 h-3 text-[#C99A3E]" />
-                <span>Price on Request</span>
+                <span>{t('product.priceOnRequest')}</span>
               </div>
             ) : (
               <div className="flex items-baseline gap-1.5">
@@ -194,6 +230,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
         </div>
 
+        {ratingSummary && ratingSummary.count > 0 && (
+          <div className="flex items-center gap-1.5 -mt-1">
+            <StarRating value={ratingSummary.average} starClassName="w-3.5 h-3.5" />
+            <span className="text-[11px] text-gray-400">
+              {ratingSummary.average.toFixed(1)} ({ratingSummary.count})
+            </span>
+          </div>
+        )}
+
         {/* 3. ACTIONS (Prominent WhatsApp Enquiry + Add to Cart / Quick View) */}
         <div className="pt-2 border-t border-white/10 space-y-1.5">
           {/* Primary WhatsApp Enquiry Button */}
@@ -203,7 +248,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             className="w-full flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs py-2.5 px-3 rounded-xl transition-all shadow-md active:scale-[0.98] min-h-[40px]"
           >
             <MessageSquare className="w-3.5 h-3.5 fill-white shrink-0" />
-            <span>Enquire on WhatsApp</span>
+            <span>{t('product.enquireWhatsApp')}</span>
           </button>
 
           {/* Secondary Action: Add to Cart with temporary '✓ Added' feedback */}
@@ -229,7 +274,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               }`}
             >
               {isOutOfStock ? (
-                <span>Out of Stock</span>
+                <span>{t('product.outOfStock')}</span>
               ) : justAdded ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -238,7 +283,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               ) : (
                 <>
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>{isAvailableOnOrder ? 'Order Now' : 'Add to Cart'}</span>
+                  <span>{isAvailableOnOrder ? t('product.orderNow') : t('product.addToCart')}</span>
                 </>
               )}
             </button>

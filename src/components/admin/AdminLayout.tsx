@@ -13,7 +13,11 @@ import {
   ShieldCheck,
   Store,
   Sparkles,
-  ShoppingBag
+  ShoppingBag,
+  Star,
+  Settings,
+  TableProperties,
+  ShoppingCart
 } from 'lucide-react';
 import { SeoHead } from '../SeoHead';
 
@@ -33,6 +37,10 @@ export const AdminLayout: React.FC = () => {
     { to: '/admin/products', label: 'All Products', icon: Package, end: true },
     { to: '/admin/products/new', label: 'Add Product', icon: PlusCircle },
     { to: '/admin/categories', label: 'Categories', icon: Layers },
+    { to: '/admin/reviews', label: 'Reviews', icon: Star },
+    { to: '/admin/bulk', label: 'Bulk Price Editor', icon: TableProperties },
+    { to: '/admin/carts', label: 'Abandoned Carts', icon: ShoppingCart },
+    { to: '/admin/settings', label: 'Settings', icon: Settings },
   ];
 
   return (

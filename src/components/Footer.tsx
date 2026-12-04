@@ -1,7 +1,9 @@
-import React from 'react';
-import { Phone, MapPin, Sparkles, MessageSquare, Heart, ShoppingBag } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Phone, MapPin, Sparkles, MessageSquare, Heart, ShoppingBag, Camera } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
+import { fetchInstagramUrl } from '../services/siteSettingsService';
+import { InstallAppButton } from './InstallAppButton';
 
 interface FooterProps {
   onSelectCategoryFilter?: (category: string) => void;
@@ -9,6 +11,15 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onSelectCategoryFilter }) => {
   const { openCart, totalItems } = useCart();
+  const [instagramUrl, setInstagramUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchInstagramUrl().then((url) => {
+      if (!cancelled) setInstagramUrl(url);
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleCategoryNav = (cat: string) => {
     if (onSelectCategoryFilter) {
@@ -144,6 +155,20 @@ export const Footer: React.FC<FooterProps> = ({ onSelectCategoryFilter }) => {
                   WhatsApp Support (9800312493)
                 </a>
               </div>
+              {instagramUrl && (
+                <div className="flex items-center gap-2.5">
+                  <Camera className="w-4 h-4 text-[#C2185B] shrink-0" />
+                  <a
+                    href={instagramUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-[#C99A3E] font-semibold"
+                  >
+                    Follow us on Instagram
+                  </a>
+                </div>
+              )}
+              <InstallAppButton />
             </div>
           </div>
 

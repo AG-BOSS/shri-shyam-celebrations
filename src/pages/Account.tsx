@@ -10,14 +10,18 @@ import {
   ShoppingBag,
   Trash2,
   Heart,
-  LogIn
+  LogIn,
+  RotateCcw,
+  Check
 } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import { fetchCustomerOrders } from '../services/customerService';
+import { fetchProducts } from '../services/productService';
 import { CartDrawer } from '../components/CartDrawer';
-import type { CustomerOrder } from '../types';
+import { SavedAddresses } from '../components/SavedAddresses';
+import type { CustomerOrder, CustomerOrderItem, Product } from '../types';
 
 const inputClass =
   'w-full bg-[#071A36] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E] focus:ring-1 focus:ring-[#C99A3E]';
@@ -38,25 +42,55 @@ const formatDate = (iso: string) =>
     year: 'numeric'
   });
 
+const normalizeName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * Product rebuilt from the order-item snapshot, used when the item is no
+ * longer in the current catalog. Name/price/unit/image come from the order;
+ * availability is 'Available on Order' so the shop confirms it on enquiry
+ * rather than the site promising stock it cannot verify.
+ */
+const snapshotProduct = (item: CustomerOrderItem): Product => {
+  const hasPrice = item.price != null && item.price > 0;
+  return {
+    id: item.product_id || `reorder-${normalizeName(item.product_name).replace(/\s+/g, '-')}`,
+    name: item.product_name,
+    mainCategory: 'Birthday & Party Items',
+    subCategory: '',
+    price: hasPrice ? `₹${item.price!.toLocaleString('en-IN')}` : 'Price on Request',
+    numericPrice: hasPrice ? item.price! : 0,
+    unit: item.unit || '1 Piece',
+    availability: 'Available on Order',
+    inStock: false,
+    description: '',
+    features: [],
+    image: item.image_url || '/assets/category_cakes.jpg'
+  };
+};
+
 export const Account: React.FC = () => {
   const { user, profile, displayName, loading, signOut, updateProfile } = useCustomerAuth();
-  const { items, updateQuantity, removeItem, openCart, addToCart } = useCart();
+  const { items, updateQuantity, removeItem, openCart, addToCart, addItemsToCart } = useCart();
   const { items: wishlistItems, remove: removeFromWishlist } = useWishlist();
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [marketingConsent, setMarketingConsent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [reorderMsg, setReorderMsg] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (profile) {
       setName(profile.name ?? '');
       setPhone(profile.phone ?? '');
       setAddress(profile.address ?? '');
+      setMarketingConsent(Boolean(profile.marketing_consent));
     } else if (user) {
       const meta = user.user_metadata ?? {};
       setName(typeof meta.name === 'string' ? meta.name : '');
@@ -145,7 +179,8 @@ export const Account: React.FC = () => {
     const result = await updateProfile({
       name: name.trim() || null,
       phone: phone.trim() || null,
-      address: address.trim() || null
+      address: address.trim() || null,
+      marketing_consent: marketingConsent
     });
     setSaving(false);
     setProfileMsg(
@@ -153,6 +188,49 @@ export const Account: React.FC = () => {
         ? { ok: true, text: 'Profile saved.' }
         : { ok: false, text: result.error ?? 'Could not save profile.' }
     );
+  };
+
+  const handleReorder = async (order: CustomerOrder) => {
+    if (reorderingId) return;
+    setReorderingId(order.id);
+    try {
+      const { products } = await fetchProducts();
+      const byId = new Map(products.map((prod) => [prod.id, prod]));
+      const byName = new Map(products.map((prod) => [normalizeName(prod.name), prod]));
+      const entries: Array<{ product: Product; quantity: number }> = [];
+      const fromSnapshot: string[] = [];
+      const skipped: string[] = [];
+      for (const item of order.items) {
+        const qty = Math.max(1, Math.floor(item.quantity) || 1);
+        const matched = byId.get(item.product_id) ?? byName.get(normalizeName(item.product_name));
+        if (matched) {
+          if (matched.availability === 'Out of Stock' || matched.stockQuantity === 0) {
+            skipped.push(`${item.product_name} (out of stock)`);
+          } else {
+            entries.push({ product: matched, quantity: qty });
+          }
+        } else {
+          entries.push({ product: snapshotProduct(item), quantity: qty });
+          fromSnapshot.push(item.product_name);
+        }
+      }
+      if (entries.length > 0) addItemsToCart(entries);
+      const totalQty = entries.reduce((sum, e) => sum + e.quantity, 0);
+      const parts = [
+        entries.length > 0
+          ? `Added ${totalQty} ${totalQty === 1 ? 'item' : 'items'} (${entries.length} ${entries.length === 1 ? 'product' : 'products'}) to your cart.`
+          : 'Nothing could be added to your cart.'
+      ];
+      if (fromSnapshot.length > 0) {
+        parts.push(`No longer in the catalog, added from your order details (shop will confirm): ${fromSnapshot.join(', ')}.`);
+      }
+      if (skipped.length > 0) parts.push(`Skipped: ${skipped.join(', ')}.`);
+      setReorderMsg((prev) => ({ ...prev, [order.id]: parts.join(' ') }));
+    } catch {
+      setReorderMsg((prev) => ({ ...prev, [order.id]: 'Could not load the catalog to reorder. Please try again.' }));
+    } finally {
+      setReorderingId(null);
+    }
   };
 
   const handleLogout = async () => {
@@ -391,11 +469,40 @@ export const Account: React.FC = () => {
                       </span>
                     </p>
                   )}
+                  {(order.coupon_code || order.delivery_charge) && (
+                    <p className="mt-1.5 text-[11px] text-gray-400">
+                      {order.coupon_code ? `Coupon ${order.coupon_code}${order.discount_amount ? ` (−₹${order.discount_amount.toLocaleString('en-IN')})` : ''}` : ''}
+                      {order.coupon_code && order.delivery_charge ? ' • ' : ''}
+                      {order.delivery_charge ? `Delivery ₹${order.delivery_charge.toLocaleString('en-IN')}` : ''}
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => void handleReorder(order)}
+                      disabled={reorderingId === order.id || order.items.length === 0}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] px-4 py-2.5 rounded-full transition-colors"
+                    >
+                      {reorderingId === order.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                      Reorder
+                    </button>
+                    {reorderMsg[order.id] && (
+                      <button onClick={openCart} className="inline-flex items-center gap-1.5 text-xs font-bold bg-[#25D366] hover:bg-[#20ba5a] text-white px-4 py-2.5 rounded-full transition-colors">
+                        <ShoppingBag className="w-3.5 h-3.5" /> View cart
+                      </button>
+                    )}
+                  </div>
+                  {reorderMsg[order.id] && (
+                    <p role="status" className="mt-2 text-[11px] text-emerald-300 flex items-start gap-1.5">
+                      <Check className="w-3.5 h-3.5 shrink-0 mt-px" /> {reorderMsg[order.id]}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </section>
+
+        <SavedAddresses userId={user.id} />
 
         {/* Profile */}
         <section className={cardClass}>
@@ -447,6 +554,15 @@ export const Account: React.FC = () => {
                 className={inputClass}
               />
             </div>
+            <label className="sm:col-span-2 flex items-start gap-2.5 cursor-pointer select-none text-xs text-gray-300 leading-relaxed">
+              <input
+                type="checkbox"
+                checked={marketingConsent}
+                onChange={(e) => setMarketingConsent(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded accent-[#C99A3E] shrink-0"
+              />
+              <span>WhatsApp me offers and cart reminders</span>
+            </label>
             <div className="sm:col-span-2">
               <button
                 type="submit"

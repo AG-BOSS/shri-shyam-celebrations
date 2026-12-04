@@ -11,7 +11,11 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  HelpCircle
+  HelpCircle,
+  FileText,
+  MessageCircle,
+  Printer,
+  X
 } from 'lucide-react';
 import {
   fetchAdminOrders,
@@ -95,6 +99,268 @@ const formatDate = (iso: string): string => {
     : date.toLocaleDateString('en-IN', { dateStyle: 'medium' });
 };
 
+/**
+ * Optional order fields added by the top-bundle work (coupon / delivery /
+ * marketing consent). Declared locally as an intersection so this page does
+ * not depend on them existing in src/types.ts yet; orders placed before
+ * those columns existed simply have them undefined/null.
+ */
+type InvoiceOrderExtras = {
+  coupon_code?: string | null;
+  discount_amount?: number | null;
+  delivery_charge?: number | null;
+  marketing_consent?: boolean | null;
+};
+
+type InvoiceOrder = AdminOrder & InvoiceOrderExtras;
+
+interface InvoiceTotals {
+  /** Sum of price * quantity over priced items only. */
+  itemsSubtotal: number;
+  hasPricedItems: boolean;
+  hasPriceOnRequestItems: boolean;
+  discount: number;
+  delivery: number;
+  /** Null when nothing is priced and no known total was stored. */
+  grandTotal: number | null;
+}
+
+const nonNegativeAmount = (value: number | null | undefined): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+
+/**
+ * Invoice money maths. Price-on-Request items (price = null) are excluded
+ * from every figure. When there is a priced subtotal the payable total is
+ * recomputed as subtotal - discount + delivery (never below zero); with no
+ * priced subtotal we fall back to the stored total_known_value, whose
+ * semantics differ between older orders (items only) and newer ones
+ * (payable total including delivery/discount).
+ */
+const computeInvoiceTotals = (order: AdminOrder): InvoiceTotals => {
+  const ext = order as InvoiceOrder;
+  const itemsSubtotal = order.items.reduce(
+    (sum, item) => (item.price === null ? sum : sum + item.price * item.quantity),
+    0
+  );
+  const discount = nonNegativeAmount(ext.discount_amount);
+  const delivery = nonNegativeAmount(ext.delivery_charge);
+  return {
+    itemsSubtotal,
+    hasPricedItems: order.items.some((item) => item.price !== null),
+    hasPriceOnRequestItems: order.items.some((item) => item.price === null),
+    discount,
+    delivery,
+    grandTotal:
+      itemsSubtotal > 0
+        ? Math.max(0, itemsSubtotal - discount + delivery)
+        : order.total_known_value
+  };
+};
+
+const fulfilmentLabel = (order: AdminOrder): string =>
+  order.fulfilment_type === 'delivery'
+    ? 'Delivery'
+    : order.fulfilment_type === 'pickup'
+      ? 'Store pickup'
+      : 'Pickup/delivery not specified';
+
+/** Normalize an Indian phone number to wa.me form (91 + 10 digits). */
+const normalizeIndianPhone = (phone: string | null | undefined): string | null => {
+  if (!phone) return null;
+  let digits = phone.replace(/\D/g, '');
+  // "+91 0XXXXXXXXXX" style numbers.
+  if (digits.length === 13 && digits.startsWith('910')) digits = `91${digits.slice(3)}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  if (digits.length === 10) return `91${digits}`;
+  // Already carries some other country code; pass through if plausible.
+  return digits.length > 10 ? digits : null;
+};
+
+/** wa.me link with a plain-text invoice summary, or null without a phone. */
+const whatsappInvoiceUrl = (order: AdminOrder): string | null => {
+  const phone = normalizeIndianPhone(order.customer_phone || order.profile?.phone);
+  if (!phone) return null;
+  const ext = order as InvoiceOrder;
+  const totals = computeInvoiceTotals(order);
+  const lines: string[] = [
+    'Shri Shyam Celebrations — Invoice',
+    `Order: #${order.id.slice(0, 8)} (${formatDateTime(order.created_at)})`,
+    '',
+    ...order.items.map(
+      (item) =>
+        `• ${item.product_name}${item.unit ? ` (${item.unit})` : ''} x ${item.quantity} — ${
+          item.price === null ? 'Price on Request' : formatMoney(item.price * item.quantity)
+        }`
+    ),
+    ''
+  ];
+  if (totals.hasPricedItems) lines.push(`Subtotal: ${formatMoney(totals.itemsSubtotal)}`);
+  if (ext.coupon_code || totals.discount > 0) {
+    lines.push(
+      `Coupon${ext.coupon_code ? ` (${ext.coupon_code})` : ''}: -${formatMoney(totals.discount)}`
+    );
+  }
+  if (ext.delivery_charge !== null && ext.delivery_charge !== undefined) {
+    lines.push(`Delivery: ${totals.delivery === 0 ? 'Free' : formatMoney(totals.delivery)}`);
+  }
+  lines.push(`Total: ${formatMoney(totals.grandTotal)}`);
+  if (totals.hasPriceOnRequestItems) {
+    lines.push('(Price-on-Request items are not included in the total.)');
+  }
+  lines.push(
+    `Payment: ${paymentLabel(order)}${order.payment_method ? ` via ${order.payment_method}` : ''}`
+  );
+  if (order.payment_reference) lines.push(`UTR / reference: ${order.payment_reference}`);
+  return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join('\n'))}`;
+};
+
+/** Print-friendly (white sheet) invoice body, shared by modal + print area. */
+const InvoiceSheet: React.FC<{ order: AdminOrder }> = ({ order }) => {
+  const ext = order as InvoiceOrder;
+  const totals = computeInvoiceTotals(order);
+  const customerName = order.customer_name || order.profile?.name || 'Customer';
+  const customerPhone = order.customer_phone || order.profile?.phone || null;
+  const customerAddress = order.delivery_address || order.profile?.address || null;
+  const couponCode = ext.coupon_code?.trim() ? ext.coupon_code.trim() : null;
+  const showDiscountLine = couponCode !== null || totals.discount > 0;
+  const showDeliveryLine =
+    ext.delivery_charge !== null &&
+    ext.delivery_charge !== undefined &&
+    Number.isFinite(ext.delivery_charge);
+
+  return (
+    <div className="bg-white text-neutral-900 p-6 sm:p-8 text-sm">
+      {/* Shop + order ref */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-neutral-900 pb-4">
+        <div>
+          <p className="text-xl font-extrabold tracking-tight">Shri Shyam Celebrations</p>
+          <p className="text-xs uppercase tracking-widest text-neutral-500 mt-0.5">Invoice</p>
+        </div>
+        <div className="text-right">
+          <p className="font-bold">Order #{order.id.slice(0, 8)}</p>
+          <p className="text-[11px] text-neutral-500 font-mono break-all">{order.id}</p>
+          <p className="text-xs text-neutral-600 mt-1">{formatDateTime(order.created_at)}</p>
+          <p className="text-xs text-neutral-600">Status: {statusLabel(order.status)}</p>
+        </div>
+      </div>
+
+      {/* Customer */}
+      <div className="py-4 space-y-1">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+          Customer
+        </p>
+        <p className="font-semibold">{customerName}</p>
+        {customerPhone && <p className="text-neutral-700">{customerPhone}</p>}
+        {customerAddress && <p className="text-neutral-700">{customerAddress}</p>}
+        <p className="text-neutral-700">{fulfilmentLabel(order)}</p>
+        {order.needed_date && (
+          <p className="text-neutral-700">Needed by {formatDate(order.needed_date)}</p>
+        )}
+      </div>
+
+      {/* Items */}
+      <table className="w-full border-collapse text-left">
+        <thead>
+          <tr className="border-y border-neutral-300 text-[11px] uppercase tracking-wider text-neutral-500">
+            <th className="py-2 pr-2 font-bold">Item</th>
+            <th className="py-2 pr-2 font-bold">Unit</th>
+            <th className="py-2 pr-2 font-bold text-right">Qty</th>
+            <th className="py-2 pr-2 font-bold text-right">Rate</th>
+            <th className="py-2 font-bold text-right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {order.items.length === 0 ? (
+            <tr>
+              <td colSpan={5} className="py-3 text-neutral-500">
+                No items recorded for this order.
+              </td>
+            </tr>
+          ) : (
+            order.items.map((item) => (
+              <tr
+                key={`${item.order_id}-${item.product_id}`}
+                className="border-b border-neutral-200 align-top"
+              >
+                <td className="py-2 pr-2 font-medium">{item.product_name}</td>
+                <td className="py-2 pr-2 text-neutral-600">{item.unit || '—'}</td>
+                <td className="py-2 pr-2 text-right">{item.quantity}</td>
+                <td className="py-2 pr-2 text-right">
+                  {item.price === null ? 'Price on Request' : formatMoney(item.price)}
+                </td>
+                <td className="py-2 text-right font-medium">
+                  {item.price === null
+                    ? 'Price on Request'
+                    : formatMoney(item.price * item.quantity)}
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+
+      {/* Totals */}
+      <div className="flex justify-end pt-4">
+        <dl className="w-full max-w-xs space-y-1.5">
+          <div className="flex justify-between gap-4">
+            <dt className="text-neutral-600">Subtotal</dt>
+            <dd className="font-medium">
+              {totals.hasPricedItems ? formatMoney(totals.itemsSubtotal) : 'Price on Request'}
+            </dd>
+          </div>
+          {showDiscountLine && (
+            <div className="flex justify-between gap-4">
+              <dt className="text-neutral-600">
+                Coupon discount{couponCode ? ` (${couponCode})` : ''}
+              </dt>
+              <dd className="font-medium">-{formatMoney(totals.discount)}</dd>
+            </div>
+          )}
+          {showDeliveryLine && (
+            <div className="flex justify-between gap-4">
+              <dt className="text-neutral-600">Delivery charge</dt>
+              <dd className="font-medium">
+                {totals.delivery === 0 ? 'Free' : formatMoney(totals.delivery)}
+              </dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-4 border-t border-neutral-900 pt-2 text-base font-extrabold">
+            <dt>Total</dt>
+            <dd>{formatMoney(totals.grandTotal)}</dd>
+          </div>
+        </dl>
+      </div>
+      {totals.hasPriceOnRequestItems && (
+        <p className="text-xs text-neutral-500 pt-2 text-right">
+          Price-on-Request items are not included in the total; their price will be
+          confirmed separately.
+        </p>
+      )}
+
+      {/* Payment */}
+      <div className="border-t border-neutral-300 mt-5 pt-4 space-y-1">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+          Payment
+        </p>
+        <p>
+          {paymentLabel(order)}
+          {order.payment_method && (
+            <span className="text-neutral-600"> via {order.payment_method}</span>
+          )}
+        </p>
+        {order.payment_reference && (
+          <p className="text-neutral-700">
+            UTR / reference: <span className="font-mono break-all">{order.payment_reference}</span>
+          </p>
+        )}
+      </div>
+
+      <p className="text-xs text-neutral-500 mt-6">Thank you for shopping with us!</p>
+    </div>
+  );
+};
+
 export const AdminOrders: React.FC = () => {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,6 +369,23 @@ export const AdminOrders: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null);
+
+  // Derived from `orders` so status/payment edits reflect in an open invoice.
+  const invoiceOrder = useMemo(
+    () => orders.find((order) => order.id === invoiceOrderId) ?? null,
+    [orders, invoiceOrderId]
+  );
+  const invoiceOrderWhatsAppUrl = invoiceOrder ? whatsappInvoiceUrl(invoiceOrder) : null;
+
+  useEffect(() => {
+    if (!invoiceOrderId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInvoiceOrderId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [invoiceOrderId]);
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -157,7 +440,7 @@ export const AdminOrders: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 admin-orders-root">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#C99A3E]/15 pb-6">
         <div>
@@ -261,6 +544,7 @@ export const AdminOrders: React.FC = () => {
             const customerPhone = order.customer_phone || order.profile?.phone || null;
             const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
             const updating = updatingId === order.id;
+            const invoiceWhatsAppUrl = whatsappInvoiceUrl(order);
             return (
               <div
                 key={order.id}
@@ -484,6 +768,26 @@ export const AdminOrders: React.FC = () => {
                         ))}
                       </select>
                       {updating && <span className="text-xs text-white/40">Updating...</span>}
+                      <div className="flex flex-wrap gap-2 sm:ml-auto">
+                        <button
+                          onClick={() => setInvoiceOrderId(order.id)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#C99A3E]/15 text-[#C99A3E] border border-[#C99A3E]/50 hover:bg-[#C99A3E]/25 transition-all flex items-center gap-1.5"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Invoice
+                        </button>
+                        {invoiceWhatsAppUrl && (
+                          <a
+                            href={invoiceWhatsAppUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#277A45]/15 text-[#4ade80] border border-[#277A45]/50 hover:bg-[#277A45]/25 transition-all flex items-center gap-1.5"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp invoice summary
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -491,6 +795,86 @@ export const AdminOrders: React.FC = () => {
             );
           })}
         </div>
+      )}
+
+      {/* Invoice modal + print-only invoice section. The <style> block is
+          only rendered while an invoice is open, so printing the orders
+          page normally is unaffected. Print uses the visibility technique:
+          everything is hidden except #invoice-print-section, which is
+          pulled to the top-left of the page; this page's own non-invoice
+          children are also display:none in print to avoid blank pages. */}
+      {invoiceOrder && (
+        <>
+          <style>{`
+            @media print {
+              @page { margin: 12mm; }
+              body * { visibility: hidden; }
+              #invoice-print-section, #invoice-print-section * { visibility: visible; }
+              #invoice-print-section {
+                display: block !important;
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: 100%;
+                margin: 0 !important;
+              }
+              .admin-orders-root > *:not(#invoice-print-section) { display: none !important; }
+            }
+          `}</style>
+
+          <div
+            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 p-3 sm:p-6 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Invoice for order ${invoiceOrder.id.slice(0, 8)}`}
+            onClick={() => setInvoiceOrderId(null)}
+          >
+            <div
+              className="w-full max-w-2xl rounded-2xl overflow-hidden shadow-2xl shadow-black/50 my-auto"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="flex flex-wrap items-center gap-2 bg-[#071A36] border-b border-[#C99A3E]/25 px-4 py-3">
+                <p className="text-sm font-bold text-white flex items-center gap-2 mr-auto">
+                  <FileText className="w-4 h-4 text-[#C99A3E]" />
+                  Invoice #{invoiceOrder.id.slice(0, 8)}
+                </p>
+                <button
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-[#C99A3E] to-[#B3832B] text-[#071A36] hover:opacity-90 transition-all flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print
+                </button>
+                {invoiceOrderWhatsAppUrl && (
+                  <a
+                    href={invoiceOrderWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#277A45]/15 text-[#4ade80] border border-[#277A45]/50 hover:bg-[#277A45]/25 transition-all flex items-center gap-1.5"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WhatsApp invoice summary
+                  </a>
+                )}
+                <button
+                  onClick={() => setInvoiceOrderId(null)}
+                  className="p-1.5 rounded-lg text-white/70 hover:text-white border border-white/15 hover:border-white/40 transition-all"
+                  aria-label="Close invoice"
+                  title="Close invoice"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-[75vh] overflow-y-auto">
+                <InvoiceSheet order={invoiceOrder} />
+              </div>
+            </div>
+          </div>
+
+          <section id="invoice-print-section" className="hidden" aria-hidden="true">
+            <InvoiceSheet order={invoiceOrder} />
+          </section>
+        </>
       )}
     </div>
   );

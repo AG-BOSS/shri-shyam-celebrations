@@ -49,6 +49,7 @@ export const AdminProductForm: React.FC<AdminProductFormProps> = ({ mode }) => {
   const [unit, setUnit] = useState('1 Piece');
   const [availability, setAvailability] = useState<AvailabilityStatus>('In Stock');
   const [inStock, setInStock] = useState(true);
+  const [stockQuantity, setStockQuantity] = useState<string>('');
   const [imageUrl, setImageUrl] = useState('');
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [isFeatured, setIsFeatured] = useState(false);
@@ -91,6 +92,7 @@ export const AdminProductForm: React.FC<AdminProductFormProps> = ({ mode }) => {
           setUnit(prod.unit || '1 Piece');
           setAvailability(prod.availability || (prod.in_stock ? 'In Stock' : 'Available on Order'));
           setInStock(Boolean(prod.in_stock));
+          setStockQuantity(prod.stock_quantity === null || prod.stock_quantity === undefined ? '' : String(prod.stock_quantity));
           setImageUrl(prod.image_url || '');
           setIsFeatured(Boolean(prod.is_best_seller));
           setIsNew(Boolean(prod.is_new));
@@ -238,6 +240,7 @@ export const AdminProductForm: React.FC<AdminProductFormProps> = ({ mode }) => {
       unit: unit.trim() || '1 Piece',
       availability,
       in_stock: inStock,
+      stock_quantity: stockQuantity.trim() === '' ? null : Math.max(0, Math.floor(Number(stockQuantity) || 0)),
       image_url: imageUrl.trim() || undefined,
       is_best_seller: isFeatured,
       is_featured: isFeatured,
@@ -467,6 +470,25 @@ export const AdminProductForm: React.FC<AdminProductFormProps> = ({ mode }) => {
                 <option value="Out of Stock">Out of Stock</option>
               </select>
             </div>
+          </div>
+
+          {/* Stock quantity (optional tracking) */}
+          <div className="mt-4 max-w-xs">
+            <label className="block text-xs font-semibold text-white/80 uppercase tracking-wider mb-2">
+              Stock Quantity (optional)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={stockQuantity}
+              onChange={(e) => setStockQuantity(e.target.value)}
+              placeholder="Leave empty = not tracked"
+              className="w-full px-4 py-3 bg-[#0A2540] border border-[#C99A3E]/25 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:border-[#C99A3E] transition-all"
+            />
+            <p className="text-[11px] text-white/50 mt-1.5">
+              0 shows Out of Stock; 1–5 shows a low-stock warning. Not auto-decremented — update it manually or in Bulk Editor.
+            </p>
           </div>
 
           {/* Toggles Row */}
