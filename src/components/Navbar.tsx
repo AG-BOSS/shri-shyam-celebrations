@@ -44,10 +44,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
         <div className="flex items-center gap-6 text-xs text-[#F8F3E8]/80">
           <span>📍 Just Opposite Agarwal & Sons Grocery</span>
-          <a href="tel:9800312493" className="hover:text-[#C99A3E] transition-colors flex items-center gap-1">
+          <a href="tel:+919800312493" className="hover:text-[#C99A3E] transition-colors flex items-center gap-1">
             <Phone className="w-3 h-3 text-[#C99A3E]" /> 9800312493
           </a>
-          <a href="tel:8927688237" className="hover:text-[#C99A3E] transition-colors flex items-center gap-1">
+          <a href="tel:+918927688237" className="hover:text-[#C99A3E] transition-colors flex items-center gap-1">
             <Phone className="w-3 h-3 text-[#C99A3E]" /> 8927688237
           </a>
         </div>
@@ -58,7 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center justify-between h-20">
           
           {/* Left: Brand Logo & Title */}
-          <a href="#hero" className="flex items-center gap-3 group">
+          <a href="#hero" className="flex items-center gap-3 group min-w-0 shrink">
             <div className="relative w-11 h-11 rounded-full p-0.5 bg-gradient-to-tr from-[#C99A3E] via-[#C2185B] to-[#C99A3E] shadow-md group-hover:scale-105 transition-transform">
               <img 
                 src="/assets/logo_banner.jpg" 
@@ -66,8 +66,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="w-full h-full object-cover rounded-full"
               />
             </div>
-            <div className="flex flex-col text-left">
-              <span className="font-serif-display text-lg sm:text-xl font-bold tracking-wide text-white group-hover:text-[#C99A3E] transition-colors">
+            <div className={`flex-col text-left min-w-0 ${showSearchInput ? 'hidden md:flex' : 'flex'}`}>
+              <span className="font-serif-display text-lg sm:text-xl font-bold tracking-wide text-white group-hover:text-[#C99A3E] transition-colors truncate">
                 SHRI SHYAM CELEBRATIONS
               </span>
               <span className="text-[10px] sm:text-xs font-semibold tracking-widest text-[#C99A3E] uppercase flex items-center gap-1">
@@ -77,7 +77,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </a>
 
           {/* Center: Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-8">
+          <nav className={`${showSearchInput ? 'hidden' : 'hidden lg:flex'} items-center gap-8 shrink-0`}>
             {navLinks.map((link) => (
               <a
                 key={link.name}
@@ -90,17 +90,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           {/* Right Controls: Search, WhatsApp, Cart & Mobile Menu */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             
             {/* Inline Search Bar or Icon */}
             {showSearchInput ? (
-              <div className="relative flex items-center">
+              <div className="relative flex items-center min-w-0">
                 <input
                   type="text"
                   placeholder="Search party items..."
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
-                  className="bg-[#0B2545] border border-[#C99A3E]/40 text-xs sm:text-sm text-white rounded-full py-1.5 pl-9 pr-8 focus:outline-none focus:border-[#C99A3E] w-36 sm:w-48 transition-all"
+                  className="bg-[#0B2545] border border-[#C99A3E]/40 text-xs sm:text-sm text-white rounded-full py-1.5 pl-9 pr-8 focus:outline-none focus:border-[#C99A3E] w-32 min-[420px]:w-44 sm:w-56 lg:w-72 max-w-[52vw] transition-all"
                   autoFocus
                 />
                 <Search className="w-4 h-4 text-[#C99A3E] absolute left-3" />
@@ -127,7 +127,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* WhatsApp Quick Direct Button */}
             <button
               onClick={handleWhatsAppDirect}
-              className="hidden sm:flex items-center gap-2 bg-gradient-to-r from-[#25D366] to-[#128C7E] hover:from-[#20ba5a] hover:to-[#0e7569] text-white text-xs font-semibold px-3.5 py-2 rounded-full shadow-md hover:shadow-lg transition-all transform hover:-translate-y-0.5"
+              className={`${showSearchInput ? 'hidden xl:flex' : 'hidden sm:flex'} items-center gap-2 bg-gradient-to-r from-[#25D366] to-[#128C7E] hover:from-[#20ba5a] hover:to-[#0e7569] text-white text-xs font-semibold px-3.5 py-2 rounded-full shadow-md hover:shadow-lg transition-all transform hover:-translate-y-0.5`}
             >
               <MessageSquare className="w-4 h-4 fill-white" />
               <span>WhatsApp Us</span>
@@ -136,7 +136,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Customer Login / Account */}
             <Link
               to={user ? '/account' : '/login'}
-              className="hidden sm:flex items-center gap-1.5 py-1.5 px-3 text-[#F8F3E8] bg-[#0B2545] hover:bg-[#C99A3E]/20 border border-[#C99A3E]/40 rounded-full transition-all text-xs font-semibold"
+              className={`${showSearchInput ? 'hidden xl:flex' : 'hidden sm:flex'} items-center gap-1.5 py-1.5 px-3 text-[#F8F3E8] bg-[#0B2545] hover:bg-[#C99A3E]/20 border border-[#C99A3E]/40 rounded-full transition-all text-xs font-semibold`}
               title={user ? 'Your account' : 'Customer login'}
             >
               <User className="w-4 h-4 text-[#C99A3E]" />

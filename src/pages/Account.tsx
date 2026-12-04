@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   Loader2,
@@ -8,10 +8,13 @@ import {
   Package,
   Plus,
   ShoppingBag,
-  Trash2
+  Trash2,
+  Heart,
+  LogIn
 } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useCart } from '../context/CartContext';
+import { useWishlist } from '../context/WishlistContext';
 import { fetchCustomerOrders } from '../services/customerService';
 import { CartDrawer } from '../components/CartDrawer';
 import type { CustomerOrder } from '../types';
@@ -37,7 +40,8 @@ const formatDate = (iso: string) =>
 
 export const Account: React.FC = () => {
   const { user, profile, displayName, loading, signOut, updateProfile } = useCustomerAuth();
-  const { items, updateQuantity, removeItem, openCart } = useCart();
+  const { items, updateQuantity, removeItem, openCart, addToCart } = useCart();
+  const { items: wishlistItems, remove: removeFromWishlist } = useWishlist();
   const navigate = useNavigate();
 
   const [name, setName] = useState('');
@@ -75,6 +79,18 @@ export const Account: React.FC = () => {
     };
   }, [user]);
 
+  // Logged out: explain why, then send to login (link below works immediately).
+  useEffect(() => {
+    if (loading || user) return;
+    const timer = window.setTimeout(() => {
+      navigate('/login?message=login-required', {
+        replace: true,
+        state: { from: '/account' }
+      });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [loading, user, navigate]);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#071A36] text-white flex flex-col items-center justify-center gap-3">
@@ -86,7 +102,41 @@ export const Account: React.FC = () => {
     );
   }
 
-  if (!user) return <Navigate to="/login" state={{ from: '/account' }} replace />;
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#071A36] text-[#F8F3E8] flex flex-col">
+        <header className="max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-sm text-[#F8F3E8]/80 hover:text-[#C99A3E] transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back to shop
+          </Link>
+        </header>
+        <main className="flex-1 flex items-start sm:items-center justify-center px-4 pb-16">
+          <div className="w-full max-w-md bg-[#0B2545]/60 border border-[#C99A3E]/30 rounded-3xl p-6 sm:p-8 shadow-2xl text-center">
+            <h1 className="font-serif-display text-2xl font-bold text-white mb-2">
+              Please log in first
+            </h1>
+            <p className="text-sm text-gray-300 leading-relaxed mb-6">
+              Your account page shows your saved cart, wishlist and past orders, so you need to
+              log in to view it. Taking you to the login page&hellip;
+            </p>
+            <Link
+              to="/login?message=login-required"
+              state={{ from: '/account' }}
+              className="inline-flex items-center justify-center gap-2 w-full bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] font-bold py-3.5 rounded-xl shadow-lg transition-all text-sm"
+            >
+              <LogIn className="w-4 h-4" /> Go to log in
+            </Link>
+            <p className="text-xs text-gray-400 mt-4">
+              New here? You can create an account on the login page.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,6 +260,67 @@ export const Account: React.FC = () => {
                     <button
                       onClick={() => removeItem(item.product.id)}
                       aria-label={`Remove ${item.product.name} from cart`}
+                      className="text-gray-400 hover:text-[#C2185B] p-2 rounded-lg hover:bg-white/5 transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* Wishlist */}
+        <section className={cardClass}>
+          <h2 className="flex items-center gap-2 font-serif-display text-lg font-bold text-white mb-4">
+            <Heart className="w-5 h-5 text-[#C2185B]" /> Your wishlist
+          </h2>
+          {wishlistItems.length === 0 ? (
+            <p className="text-sm text-gray-400">
+              Nothing saved yet. Tap the heart on a product page to keep it here for later.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {wishlistItems.map((product) => {
+                const hasPrice =
+                  product.numericPrice > 0 && !/price on request/i.test(product.price);
+                return (
+                  <li
+                    key={product.id}
+                    className="flex items-center gap-3 bg-[#071A36] border border-white/10 rounded-2xl p-3"
+                  >
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-14 h-14 rounded-xl object-contain bg-[#051329] border border-white/10 p-1 shrink-0"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/assets/category_cakes.jpg';
+                      }}
+                    />
+                    <div className="flex-1 min-w-0">
+                      <Link
+                        to={`/product/${encodeURIComponent(product.id)}`}
+                        className="text-sm font-bold text-white hover:text-[#C99A3E] truncate block"
+                      >
+                        {product.name}
+                      </Link>
+                      <p className="text-[11px] text-gray-400">
+                        {product.unit}
+                        {hasPrice
+                          ? ` • ₹${product.numericPrice.toLocaleString('en-IN')}`
+                          : ' • Price on Request'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => addToCart(product, 1)}
+                      className="shrink-0 inline-flex items-center gap-1.5 text-xs font-bold bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] px-3 py-2 rounded-full transition-colors"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" /> Add to cart
+                    </button>
+                    <button
+                      onClick={() => removeFromWishlist(product.id)}
+                      aria-label={`Remove ${product.name} from wishlist`}
                       className="text-gray-400 hover:text-[#C2185B] p-2 rounded-lg hover:bg-white/5 transition-colors shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />

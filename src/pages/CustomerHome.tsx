@@ -14,7 +14,6 @@ import { Footer } from '../components/Footer';
 import { WhatsAppButton } from '../components/WhatsAppButton';
 import { CartDrawer } from '../components/CartDrawer';
 import { ProductModal } from '../components/ProductModal';
-import { PRODUCTS } from '../data/products';
 import { fetchProducts, type BackendStatus } from '../services/productService';
 import { useCart } from '../context/CartContext';
 import type { Product } from '../types';
@@ -22,11 +21,13 @@ import { Check, ShoppingBag } from 'lucide-react';
 import { SeoHead } from '../components/SeoHead';
 
 export function CustomerHome() {
-  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  // Start empty (not the stale local PRODUCTS list) so counts, prices and
+  // featured items never flash wrong values before the live fetch resolves.
+  const [products, setProducts] = useState<Product[]>([]);
   const [backendStatus, setBackendStatus] = useState<BackendStatus>({
     isLive: false,
     source: 'local',
-    itemCount: PRODUCTS.length
+    itemCount: 0
   });
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
   const [selectedSubCategoryFilter, setSelectedSubCategoryFilter] = useState('All');
@@ -64,14 +65,18 @@ export function CustomerHome() {
     };
   }, []);
 
+  const handleClearSearch = () => setSearchQuery('');
+
   const handleSelectCategory = (cat: string) => {
     setSelectedCategoryFilter(cat);
     setSelectedSubCategoryFilter('All');
+    setSearchQuery('');
   };
 
   const handleSelectThemeFilter = (mainCategory: string, subCategory: string) => {
     setSelectedCategoryFilter(mainCategory);
     setSelectedSubCategoryFilter(subCategory);
+    setSearchQuery('');
   };
 
   const handleViewAllProducts = () => {
@@ -101,30 +106,65 @@ export function CustomerHome() {
         <Hero onExploreClick={handleViewAllProducts} />
 
         {/* 3. Shop by Category (Dynamic Counts) */}
-        <CategorySection
-          products={products}
-          onSelectCategoryFilter={handleSelectCategory}
-          onSelectSubCategoryFilter={setSelectedSubCategoryFilter}
-        />
+        {isLoading ? (
+          <section aria-busy="true" className="py-16 sm:py-20 bg-[#071A36]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <p className="text-center text-xs font-semibold uppercase tracking-widest text-[#C99A3E] animate-pulse mb-8">
+                Syncing live store catalog&hellip;
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="rounded-3xl bg-[#0B2545] border border-white/5 p-5 space-y-4 animate-pulse">
+                    <div className="h-48 bg-[#071A36] rounded-2xl" />
+                    <div className="h-5 w-1/2 bg-[#071A36] rounded" />
+                    <div className="h-4 w-full bg-[#071A36] rounded" />
+                    <div className="h-10 w-full bg-[#071A36] rounded-xl" />
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 mt-10">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="rounded-2xl bg-[#0B2545] border border-white/5 p-3.5 space-y-3 animate-pulse">
+                    <div className="aspect-square bg-[#071A36] rounded-xl" />
+                    <div className="h-4 w-full bg-[#071A36] rounded" />
+                    <div className="h-4 w-2/3 bg-[#071A36] rounded" />
+                    <div className="h-8 w-full bg-[#071A36] rounded-xl" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            <CategorySection
+              products={products}
+              onSelectCategoryFilter={handleSelectCategory}
+              onSelectSubCategoryFilter={setSelectedSubCategoryFilter}
+              onClearSearch={handleClearSearch}
+            />
 
-        {/* 4. Featured Products (Deterministic 6–8 items Preview) */}
-        <FeaturedProducts
-          products={products}
-          onOpenQuickView={setFeaturedQuickViewProduct}
-          onAddToCart={addToCart}
-          onViewAllProducts={handleViewAllProducts}
-        />
+            {/* 4. Featured Products (Deterministic 6–8 items Preview) */}
+            <FeaturedProducts
+              products={products}
+              onOpenQuickView={setFeaturedQuickViewProduct}
+              onAddToCart={addToCart}
+              onViewAllProducts={handleViewAllProducts}
+            />
 
-        {/* 5. Birthday / Celebration Themes (Subcategory Discovery) */}
-        <CelebrationThemes
-          products={products}
-          onSelectFilter={handleSelectThemeFilter}
-        />
+            {/* 5. Birthday / Celebration Themes (Subcategory Discovery) */}
+            <CelebrationThemes
+              products={products}
+              onSelectFilter={handleSelectThemeFilter}
+              onClearSearch={handleClearSearch}
+            />
+          </>
+        )}
 
         {/* 6. Quick Shopping Paths ("What are you celebrating?") */}
         <QuickPaths
           onSelectCategoryFilter={handleSelectCategory}
           onSelectSubCategoryFilter={setSelectedSubCategoryFilter}
+          onClearSearch={handleClearSearch}
         />
 
         {/* 7. Full Store Catalog Section */}
@@ -142,7 +182,7 @@ export function CustomerHome() {
         />
 
         {/* 8. Celebration Party Pack Builder */}
-        <PartyBuilder onAddMultipleToCart={addMultipleToCart} />
+        <PartyBuilder products={products} isLoading={isLoading} onAddMultipleToCart={addMultipleToCart} />
 
         {/* 9. Why Shop With Shri Shyam (Truthful Trust Points) */}
         <WhyUs />

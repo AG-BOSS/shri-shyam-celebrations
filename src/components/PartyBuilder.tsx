@@ -1,15 +1,68 @@
 import React, { useState } from 'react';
 import type { CelebrationType, ThemeColor, PackageTier, Product } from '../types';
-import { PRODUCTS } from '../data/products';
 import { Sparkles, Check, Gift, MessageSquare, ShoppingBag, Palette, Calendar, Users } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 
 interface PartyBuilderProps {
+  products?: Product[];
+  isLoading?: boolean;
   onAddMultipleToCart: (products: Product[]) => void;
 }
 
-export const PartyBuilder: React.FC<PartyBuilderProps> = ({ onAddMultipleToCart }) => {
+const hasRealPrice = (p: Product) =>
+  p.numericPrice > 0 && !/price on request/i.test(p.price);
+
+const productText = (p: Product) =>
+  `${p.name} ${p.subCategory} ${p.description}`.toLowerCase();
+
+// Occasion keywords that must never be recommended for other occasions.
+const OCCASION_KEYWORDS: Record<string, string[]> = {
+  birthday: ['birthday'],
+  anniversary: ['anniversary'],
+  'baby shower': ['baby shower', 'baby'],
+  engagement: ['engagement', 'engaged'],
+  wedding: ['wedding', 'bride', 'groom']
+};
+
+const isOccasionAppropriate = (p: Product, celebration: CelebrationType): boolean => {
+  const text = productText(p);
+  const own = celebration.toLowerCase();
+  for (const [occasion, keywords] of Object.entries(OCCASION_KEYWORDS)) {
+    if (occasion === own) continue;
+    // e.g. Anniversary must not get Birthday topper/banner/sash.
+    if (keywords.some((k) => text.includes(k))) return false;
+  }
+  return true;
+};
+
+const THEME_KEYWORDS: Record<ThemeColor, string[]> = {
+  'Elegant Gold': ['gold', 'golden'],
+  'Vibrant Magenta': ['magenta', 'pink', 'rose'],
+  'Royal Blue': ['blue', 'navy'],
+  'Pastel Rainbow': ['pastel', 'rainbow', 'macaron'],
+  'Classic White': ['white', 'ivory'],
+  'Custom Theme': []
+};
+
+// How many guests one pack/unit covers, parsed from e.g. "Set of 25".
+const packSize = (p: Product): number | null => {
+  const match = p.unit.match(/(?:pack|set) of\s*(\d+)/i);
+  return match ? Number(match[1]) : null;
+};
+
+const SCALABLE = /plate|cup|napkin|tissue|cutlery|spoon|fork|knife|straw|tumbler|hat|favor|favour|gift bag/i;
+
+export interface RecommendedItem {
+  product: Product;
+  quantity: number;
+}
+
+export const PartyBuilder: React.FC<PartyBuilderProps> = ({
+  products = [],
+  isLoading = false,
+  onAddMultipleToCart
+}) => {
   const [celebration, setCelebration] = useState<CelebrationType>('Birthday');
   const [theme, setTheme] = useState<ThemeColor>('Elegant Gold');
   const [packageTier, setPackageTier] = useState<PackageTier>('Deluxe Celebration Box');
@@ -19,55 +72,88 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({ onAddMultipleToCart 
   const themes: ThemeColor[] = ['Elegant Gold', 'Vibrant Magenta', 'Royal Blue', 'Pastel Rainbow', 'Classic White', 'Custom Theme'];
   const packages: PackageTier[] = ['Essential Party Pack', 'Deluxe Celebration Box', 'Grand VIP Setup'];
 
-  // Recommended items dynamic calculation based on selections
-  const getRecommendedProducts = (): Product[] => {
-    if (packageTier === 'Essential Party Pack') {
-      return PRODUCTS.filter((p) =>
-        ['cake-topper-1', 'cake-candle-1', 'balloon-foil-1', 'banner-1', 'disp-plate-1', 'disp-cup-1'].includes(p.id)
+  // Recommended supplies, chosen from the live catalog by slot so the
+  // occasion, theme and tier all change the result.
+  const getRecommendedItems = (): RecommendedItem[] => {
+    const tierCount =
+      packageTier === 'Essential Party Pack' ? 6 : packageTier === 'Deluxe Celebration Box' ? 10 : 16;
+    const themeKeywords = THEME_KEYWORDS[theme];
+    const occasionKeyword = celebration.toLowerCase();
+
+    const score = (p: Product): number => {
+      const text = productText(p);
+      let value = 0;
+      if (occasionKeyword !== 'other' && text.includes(occasionKeyword)) value += 10;
+      if (themeKeywords.some((k) => text.includes(k))) value += 5;
+      if (p.isBestSeller || p.isFeatured) value += 1;
+      return value;
+    };
+
+    const pool = products
+      .filter((p) => isOccasionAppropriate(p, celebration))
+      .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+
+    // Slot order: decor first, then tableware scaled by guest count.
+    const slots: RegExp[] = [
+      /topper/i,
+      /candle|sparkler/i,
+      /balloon.*(arch|garland)|arch|garland/i,
+      /balloon/i,
+      /banner|bunting|backdrop|curtain/i,
+      /popper|confetti/i,
+      /plate/i,
+      /cup|tumbler/i,
+      /napkin|tissue/i,
+      /cutlery|spoon|fork/i,
+      /table cover|table runner/i,
+      /sash|tiara/i,
+      /hat/i,
+      /photo.*prop|props/i,
+      /favor|favour|gift bag/i,
+      /straw/i
+    ];
+
+    const picked: Product[] = [];
+    const used = new Set<string>();
+    for (const slot of slots) {
+      if (picked.length >= tierCount) break;
+      const candidate = pool.find(
+        (p) => !used.has(p.id) && slot.test(`${p.name} ${p.subCategory}`)
       );
-    } else if (packageTier === 'Deluxe Celebration Box') {
-      return PRODUCTS.filter((p) =>
-        [
-          'cake-topper-1',
-          'cake-candle-1',
-          'cake-candle-3',
-          'balloon-arch-1',
-          'balloon-foil-1',
-          'banner-1',
-          'party-popper-1',
-          'disp-plate-1',
-          'disp-cup-1',
-          'disp-napkin-1'
-        ].includes(p.id)
-      );
-    } else {
-      // Grand VIP Setup
-      return PRODUCTS.filter((p) =>
-        [
-          'cake-topper-1',
-          'cake-topper-2',
-          'cake-candle-1',
-          'cake-candle-3',
-          'balloon-arch-1',
-          'balloon-foil-1',
-          'balloon-foil-2',
-          'banner-1',
-          'banner-2',
-          'party-popper-1',
-          'sash-1',
-          'disp-plate-1',
-          'disp-plate-2',
-          'disp-cup-1',
-          'disp-napkin-1',
-          'disp-cutlery-1',
-          'disp-table-1'
-        ].includes(p.id)
-      );
+      if (candidate) {
+        picked.push(candidate);
+        used.add(candidate.id);
+      }
     }
+    // Fill any remaining tier slots with the best-scored leftovers.
+    for (const candidate of pool) {
+      if (picked.length >= tierCount) break;
+      if (!used.has(candidate.id)) {
+        picked.push(candidate);
+        used.add(candidate.id);
+      }
+    }
+
+    return picked.map((product) => {
+      const size = packSize(product);
+      const quantity =
+        size && SCALABLE.test(`${product.name} ${product.subCategory}`)
+          ? Math.max(1, Math.ceil(guestCount / size))
+          : 1;
+      return { product, quantity };
+    });
   };
 
-
-  const recommendedProducts = getRecommendedProducts();
+  const recommendedItems = getRecommendedItems();
+  const recommendedProducts = recommendedItems.map((item) => item.product);
+  const totalUnits = recommendedItems.reduce((sum, item) => sum + item.quantity, 0);
+  // Bundle total only from real prices; estimate / Price-on-Request items
+  // must never leak a made-up total.
+  const allPriced =
+    recommendedItems.length > 0 && recommendedItems.every((item) => hasRealPrice(item.product));
+  const bundleTotal = allPriced
+    ? recommendedItems.reduce((sum, item) => sum + item.product.numericPrice * item.quantity, 0)
+    : null;
 
   const handleCreatePartySet = () => {
     confetti({
@@ -79,7 +165,9 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({ onAddMultipleToCart 
   };
 
   const handleOrderWhatsApp = () => {
-    const itemNames = recommendedProducts.map((p) => `• ${p.name}`).join('\n');
+    const itemNames = recommendedItems
+      .map((item) => `• ${item.product.name} × ${item.quantity}`)
+      .join('\n');
     const message = `Hello Shri Shyam Celebrations! I created a customized party bundle on your website:
 
 🎉 *Occasion:* ${celebration}
@@ -90,7 +178,7 @@ export const PartyBuilder: React.FC<PartyBuilderProps> = ({ onAddMultipleToCart 
 *Included Items:*
 ${itemNames}
 
-Please share the estimated price package and availability!`;
+Please share the price and availability for these supplies!`;
 
     window.open(`https://wa.me/919800312493?text=${encodeURIComponent(message)}`, '_blank');
   };
@@ -116,7 +204,7 @@ Please share the estimated price package and availability!`;
           </h2>
 
           <p className="text-gray-300 text-base sm:text-lg">
-            Design a custom celebration package in 3 quick steps! Choose your occasion, theme, and package tier to view instant recommended party items.
+            Design a custom celebration supplies pack in 3 quick steps! Choose your occasion, theme, and package tier to view instant recommended party supplies. (Supplies only — cake and venue are not included.)
           </p>
         </div>
 
@@ -194,7 +282,7 @@ Please share the estimated price package and availability!`;
                   >
                     <p className="font-bold text-sm text-[#C99A3E] mb-1">{pkg}</p>
                     <p className="text-[11px] text-gray-300">
-                      {pkg === 'Essential Party Pack' ? 'Basic cake + balloon decor' : pkg === 'Deluxe Celebration Box' ? 'Complete banner, cake & table set' : 'Full venue VIP party kit'}
+                      {pkg === 'Essential Party Pack' ? 'Essential decor & tableware supplies' : pkg === 'Deluxe Celebration Box' ? 'Banner, decor & table supplies set' : 'Largest supplies kit — decor, tableware & extras'}
                     </p>
                   </button>
                 ))}
@@ -258,8 +346,18 @@ Please share the estimated price package and availability!`;
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
                 Recommended Supplies ({recommendedProducts.length} Items):
               </p>
+              {isLoading ? (
+                <p className="text-xs text-gray-400 animate-pulse py-4">
+                  Syncing live store catalog…
+                </p>
+              ) : recommendedItems.length === 0 ? (
+                <p className="text-xs text-gray-400 py-4">
+                  No matching supplies in the catalog yet — enquire on WhatsApp and we will help
+                  you build your pack.
+                </p>
+              ) : null}
               <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
-                {recommendedProducts.map((prod) => (
+                {recommendedItems.map(({ product: prod, quantity }) => (
                   <div
                     key={prod.id}
                     className="flex items-center justify-between bg-[#0B2545] p-3 rounded-xl border border-white/5"
@@ -268,13 +366,32 @@ Please share the estimated price package and availability!`;
                       <img src={prod.image} alt={prod.name} className="w-10 h-10 rounded-lg object-cover" />
                       <div>
                         <p className="text-xs font-bold text-white line-clamp-1">{prod.name}</p>
-                        <p className="text-[11px] text-[#C99A3E]">{prod.price}</p>
+                        <p className="text-[11px] text-[#C99A3E]">
+                          {hasRealPrice(prod)
+                            ? `₹${prod.numericPrice.toLocaleString('en-IN')}`
+                            : 'Price on Request'}
+                          {quantity > 1 ? ` • × ${quantity} packs for ${guestCount} guests` : ''}
+                        </p>
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
+
+            <div className="flex items-center justify-between text-sm pt-2">
+              <span className="text-gray-300">Bundle price</span>
+              <span className="font-extrabold text-[#C99A3E]">
+                {bundleTotal != null
+                  ? `₹${bundleTotal.toLocaleString('en-IN')}`
+                  : 'Price on Request'}
+              </span>
+            </div>
+            {bundleTotal == null && recommendedItems.length > 0 && (
+              <p className="text-[11px] text-gray-400 -mt-3">
+                Enquire on WhatsApp for the bundle price — some items are priced on request.
+              </p>
+            )}
 
             {/* Package Action Buttons */}
             <div className="space-y-3 pt-4 border-t border-white/10">
@@ -288,13 +405,17 @@ Please share the estimated price package and availability!`;
 
               <button
                 onClick={() => {
-                  onAddMultipleToCart(recommendedProducts);
+                  onAddMultipleToCart(
+                    recommendedItems.flatMap((item) =>
+                      Array.from({ length: item.quantity }, () => item.product)
+                    )
+                  );
                   confetti({ particleCount: 50, spread: 70, origin: { y: 0.8 } });
                 }}
                 className="w-full flex items-center justify-center gap-2 bg-[#0B2545] hover:bg-[#C99A3E] text-[#C99A3E] hover:text-[#071A36] border border-[#C99A3E]/40 font-bold py-3 px-6 rounded-xl transition-all text-xs"
               >
                 <ShoppingBag className="w-4 h-4" />
-                <span>Add All ({recommendedProducts.length}) Items to Cart</span>
+                <span>Add All ({totalUnits}) Items to Cart</span>
               </button>
             </div>
 

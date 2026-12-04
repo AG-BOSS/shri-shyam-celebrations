@@ -1,6 +1,8 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { CartItem, CustomerOrder, CustomerProfile, Product } from '../types';
-import type { Json } from '../types/database.types';
+import type { Database, Json } from '../types/database.types';
+
+type CustomerOrderInsert = Database['public']['Tables']['customer_orders']['Insert'];
 
 /**
  * Customer account data access (profile, saved cart, order history).
@@ -11,6 +13,33 @@ import type { Json } from '../types/database.types';
 
 const warn = (where: string, message: string) =>
   console.warn(`[customer] ${where}: ${message}`);
+
+/**
+ * Contact / fulfilment details captured at checkout and snapshotted onto the
+ * order, so the shop owner can see who the order is for, how to reach them,
+ * and whether it is pickup or delivery — even if the profile later changes.
+ */
+export interface CheckoutDetails {
+  customerName: string;
+  customerPhone: string;
+  fulfilmentType: 'pickup' | 'delivery';
+  deliveryAddress?: string;
+  neededDate?: string; // ISO date (YYYY-MM-DD)
+  orderNotes?: string;
+}
+
+function checkoutToColumns(checkout: CheckoutDetails) {
+  const clean = (value?: string) => value?.trim() || null;
+  return {
+    customer_name: clean(checkout.customerName),
+    customer_phone: clean(checkout.customerPhone),
+    fulfilment_type: checkout.fulfilmentType,
+    delivery_address:
+      checkout.fulfilmentType === 'delivery' ? clean(checkout.deliveryAddress) : null,
+    needed_date: clean(checkout.neededDate),
+    order_notes: clean(checkout.orderNotes)
+  };
+}
 
 export async function fetchCustomerProfile(userId: string): Promise<CustomerProfile | null> {
   if (!isSupabaseConfigured()) return null;
@@ -142,46 +171,62 @@ async function insertCustomerOrder(
   items: CartItem[],
   totalKnownValue: number | null,
   status: string,
-  paymentFields?: { payment_method: string; payment_status: string }
+  paymentFields?: { payment_method: string; payment_status: string },
+  checkout?: CheckoutDetails
 ): Promise<string | null> {
   if (!isSupabaseConfigured() || items.length === 0) return null;
   try {
-    let { data: order, error } = await supabase
-      .from('customer_orders')
-      .insert({
-        user_id: userId,
-        status,
-        total_known_value: totalKnownValue,
-        ...(paymentFields ?? {})
-      })
-      .select('id')
-      .single();
-    if ((error || !order) && paymentFields) {
-      // Payment columns may not exist yet (UPI migration not run) — retry
-      // without them so the order itself is still recorded.
-      warn('insertCustomerOrder payment fields', error?.message ?? 'no order returned');
-      ({ data: order, error } = await supabase
+    const base = { user_id: userId, status, total_known_value: totalKnownValue };
+    const checkoutColumns = checkout ? checkoutToColumns(checkout) : null;
+    // Degrade gracefully if a migration has not been run yet: try the full
+    // row first, then drop the checkout columns, then the payment columns,
+    // so the order itself is still recorded either way.
+    const attempts: CustomerOrderInsert[] = [
+      { ...base, ...(paymentFields ?? {}), ...(checkoutColumns ?? {}) }
+    ];
+    if (checkoutColumns) attempts.push({ ...base, ...(paymentFields ?? {}) });
+    if (paymentFields) attempts.push({ ...base, ...(checkoutColumns ?? {}) });
+    if (checkoutColumns || paymentFields) attempts.push({ ...base });
+    const uniqueAttempts = attempts.filter(
+      (payload, index) =>
+        attempts.findIndex((p) => JSON.stringify(p) === JSON.stringify(payload)) === index
+    );
+
+    let order: { id: string } | null = null;
+    let lastError: string | null = null;
+    for (const payload of uniqueAttempts) {
+      const { data, error } = await supabase
         .from('customer_orders')
-        .insert({ user_id: userId, status, total_known_value: totalKnownValue })
+        .insert(payload)
         .select('id')
-        .single());
+        .single();
+      if (!error && data) {
+        order = data;
+        break;
+      }
+      lastError = error?.message ?? 'no order returned';
+      warn('insertCustomerOrder attempt', lastError);
     }
-    if (error || !order) {
-      warn('insertCustomerOrder', error?.message ?? 'no order returned');
+    if (!order) {
+      warn('insertCustomerOrder', lastError ?? 'no order returned');
       return null;
     }
+    const orderId = order.id;
     const { error: itemsError } = await supabase.from('customer_order_items').insert(
       items.map((item) => {
         const hasPrice =
           item.product.numericPrice > 0 && item.product.price !== 'Price on Request';
+        const image = item.product.image || null;
         return {
-          order_id: order.id,
+          order_id: orderId,
           product_id: item.product.id,
           product_name: item.product.name,
           quantity: item.quantity,
           unit: item.product.unit || null,
           price: hasPrice ? item.product.numericPrice : null,
-          image_url: item.product.image || null
+          // Never store base64 data URIs on order items (huge rows); the
+          // product name/price snapshot is what the history needs.
+          image_url: image && image.startsWith('data:') ? null : image
         };
       })
     );
@@ -189,7 +234,7 @@ async function insertCustomerOrder(
       warn('insertCustomerOrder items', itemsError.message);
       return null;
     }
-    return order.id;
+    return orderId;
   } catch (err) {
     warn('insertCustomerOrder', err instanceof Error ? err.message : 'unknown error');
     return null;
@@ -200,9 +245,13 @@ async function insertCustomerOrder(
 export async function saveCustomerOrder(
   userId: string,
   items: CartItem[],
-  totalKnownValue: number | null
+  totalKnownValue: number | null,
+  checkout?: CheckoutDetails
 ): Promise<boolean> {
-  return (await insertCustomerOrder(userId, items, totalKnownValue, 'enquiry')) !== null;
+  return (
+    (await insertCustomerOrder(userId, items, totalKnownValue, 'enquiry', undefined, checkout)) !==
+    null
+  );
 }
 
 /**
@@ -212,18 +261,30 @@ export async function saveCustomerOrder(
 export async function createUpiPaymentOrder(
   userId: string,
   items: CartItem[],
-  totalAmount: number
+  totalAmount: number,
+  checkout?: CheckoutDetails
 ): Promise<string | null> {
-  return insertCustomerOrder(userId, items, totalAmount, 'payment_pending', {
-    payment_method: 'upi',
-    payment_status: 'pending'
-  });
+  return insertCustomerOrder(
+    userId,
+    items,
+    totalAmount,
+    'payment_pending',
+    { payment_method: 'upi', payment_status: 'pending' },
+    checkout
+  );
 }
 
 /**
  * Customer says they paid via UPI. This only marks the order as
  * 'paid_unverified' — UPI deep links cannot confirm payment, so the shop
  * owner must verify it in their GPay/PhonePe app before confirming.
+ *
+ * Goes through the mark_order_paid_unverified RPC (see
+ * 20261204020000_fix_all_gaps.sql): customers have no UPDATE policy on
+ * customer_orders, so a direct update is blocked by RLS. The RPC only
+ * updates the caller's own order while it is still 'payment_pending' and
+ * returns whether a row was actually updated. Returns false honestly on
+ * any RPC error (e.g. migration not run yet).
  */
 export async function markOrderPaidUnverified(
   userId: string,
@@ -231,21 +292,22 @@ export async function markOrderPaidUnverified(
   utr: string,
   method: string
 ): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-  const { error } = await supabase
-    .from('customer_orders')
-    .update({
-      payment_status: 'paid_unverified',
-      payment_reference: utr.trim() || null,
-      payment_method: method
-    })
-    .eq('id', orderId)
-    .eq('user_id', userId);
-  if (error) {
-    warn('markOrderPaidUnverified', error.message);
+  if (!isSupabaseConfigured() || !userId || !orderId) return false;
+  try {
+    const { data, error } = await supabase.rpc('mark_order_paid_unverified', {
+      p_order_id: orderId,
+      p_utr: utr.trim(),
+      p_method: method
+    });
+    if (error) {
+      warn('markOrderPaidUnverified', error.message);
+      return false;
+    }
+    return data === true;
+  } catch (err) {
+    warn('markOrderPaidUnverified', err instanceof Error ? err.message : 'unknown error');
     return false;
   }
-  return true;
 }
 
 export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder[]> {
@@ -277,6 +339,12 @@ export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder
     payment_method: order.payment_method ?? null,
     payment_reference: order.payment_reference ?? null,
     payment_status: order.payment_status ?? null,
+    customer_name: order.customer_name ?? null,
+    customer_phone: order.customer_phone ?? null,
+    fulfilment_type: order.fulfilment_type ?? null,
+    delivery_address: order.delivery_address ?? null,
+    needed_date: order.needed_date ?? null,
+    order_notes: order.order_notes ?? null,
     created_at: order.created_at,
     items: (orderItems ?? []).filter((i) => i.order_id === order.id)
   }));

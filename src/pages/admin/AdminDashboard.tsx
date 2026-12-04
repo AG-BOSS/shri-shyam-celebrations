@@ -23,6 +23,7 @@ import {
   updateProductFeatured,
   type AdminDashboardStats
 } from '../../services/productService';
+import { fetchOrderStats, type OrderStats } from '../../services/adminOrderService';
 import type { Product } from '../../types';
 
 export const AdminDashboard: React.FC = () => {
@@ -41,18 +42,27 @@ export const AdminDashboard: React.FC = () => {
     categorySummaries: []
   });
   const [recentProducts, setRecentProducts] = useState<Product[]>([]);
+  const [orderStats, setOrderStats] = useState<OrderStats>({
+    totalOrders: 0,
+    pendingVerification: 0,
+    revenue: 0
+  });
   const [loading, setLoading] = useState(true);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [featuringId, setFeaturingId] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
-    const [statsData, { products }] = await Promise.all([
+    // Order stats fail soft (zeros + error) if the orders migration has not
+    // been run yet, so the catalogue dashboard still loads.
+    const [statsData, { products }, orderStatsData] = await Promise.all([
       fetchAdminDashboardStats(),
-      fetchProducts()
+      fetchProducts(),
+      fetchOrderStats()
     ]);
     setStats(statsData);
     setRecentProducts(products.slice(0, 8));
+    setOrderStats(orderStatsData);
     setLoading(false);
   };
 
@@ -304,6 +314,91 @@ export const AdminDashboard: React.FC = () => {
             <span className="text-[11px] text-white/40 mt-1">Custom / dynamic pricing</span>
           </Link>
         </div>
+      </div>
+
+      {/* Order Stats */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-white/70">
+            Orders Overview
+          </h2>
+          <Link
+            to="/admin/orders"
+            className="text-xs font-bold text-[#C99A3E] hover:underline inline-flex items-center gap-1"
+          >
+            <span>View Orders</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <Link
+            to="/admin/orders"
+            className="bg-[#071A36] border border-[#C99A3E]/30 hover:border-[#C99A3E] rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20 flex flex-col justify-between transition-all group"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-white/70 uppercase tracking-wider">
+                Total Orders
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-[#C99A3E]/10 group-hover:bg-[#C99A3E]/20 flex items-center justify-center text-[#C99A3E] transition-colors">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-white">
+              {loading ? '...' : orderStats.totalOrders}
+            </div>
+            <span className="text-[11px] text-white/40 mt-1">Enquiries + UPI orders</span>
+          </Link>
+
+          <Link
+            to="/admin/orders"
+            className="bg-[#071A36] border border-amber-500/30 hover:border-amber-500 rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20 flex flex-col justify-between transition-all group"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider">
+                Payments to Verify
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-400">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-amber-300">
+              {loading ? '...' : orderStats.pendingVerification}
+            </div>
+            <span className="text-[11px] text-white/40 mt-1">
+              Customer says paid — check UPI app
+            </span>
+          </Link>
+
+          <Link
+            to="/admin/orders"
+            className="bg-[#071A36] border border-[#277A45]/30 hover:border-[#277A45] rounded-2xl p-4 sm:p-5 shadow-lg shadow-black/20 flex flex-col justify-between transition-all group"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-[#4ade80] uppercase tracking-wider">
+                Revenue
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-[#277A45]/20 flex items-center justify-center text-[#4ade80]">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#4ade80]">
+              {loading
+                ? '...'
+                : `₹${orderStats.revenue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
+            </div>
+            <span className="text-[11px] text-white/40 mt-1">
+              Verified / confirmed / delivered orders
+            </span>
+          </Link>
+        </div>
+
+        {!loading && orderStats.error && (
+          <p className="text-[11px] text-white/40">
+            Order stats unavailable ({orderStats.error}). Run the latest Supabase migration —
+            see FIXES_SETUP.md.
+          </p>
+        )}
       </div>
 
       {/* Category Summary Section (Section 2) */}

@@ -5,11 +5,13 @@ import { Sparkles, ArrowRight, Layers } from 'lucide-react';
 interface CelebrationThemesProps {
   products: Product[];
   onSelectFilter: (mainCategory: string, subCategory: string) => void;
+  onClearSearch?: () => void;
 }
 
 export const CelebrationThemes: React.FC<CelebrationThemesProps> = ({
   products,
-  onSelectFilter
+  onSelectFilter,
+  onClearSearch
 }) => {
   // Compute dynamic counts from live products for existing subcategories
   const themes = [
@@ -94,6 +96,7 @@ export const CelebrationThemes: React.FC<CelebrationThemesProps> = ({
   ];
 
   const handleThemeClick = (mainCat: string, subCat: string) => {
+    onClearSearch?.();
     onSelectFilter(mainCat, subCat);
     const shopElem = document.getElementById('shop');
     if (shopElem) {

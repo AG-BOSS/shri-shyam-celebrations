@@ -6,12 +6,14 @@ interface CategorySectionProps {
   products: Product[];
   onSelectCategoryFilter: (category: string) => void;
   onSelectSubCategoryFilter?: (subcategory: string) => void;
+  onClearSearch?: () => void;
 }
 
 export const CategorySection: React.FC<CategorySectionProps> = ({
   products,
   onSelectCategoryFilter,
-  onSelectSubCategoryFilter
+  onSelectSubCategoryFilter,
+  onClearSearch
 }) => {
   // Compute dynamic live counts from products prop
   const cakeCount = products.filter((p) => p.mainCategory === 'Cake Items').length;
@@ -58,6 +60,7 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
   ];
 
   const handleCategoryClick = (categoryName: string) => {
+    onClearSearch?.();
     onSelectCategoryFilter(categoryName);
     if (onSelectSubCategoryFilter) onSelectSubCategoryFilter('All');
     const shopElem = document.getElementById('shop');
@@ -68,6 +71,7 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
 
   const handleSubCategoryClick = (categoryName: string, subName: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    onClearSearch?.();
     onSelectCategoryFilter(categoryName);
     if (onSelectSubCategoryFilter) onSelectSubCategoryFilter(subName);
     const shopElem = document.getElementById('shop');

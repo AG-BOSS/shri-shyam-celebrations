@@ -1,3 +1,13 @@
+-- ##############################################################################
+-- ##  WARNING: DO NOT RE-RUN THIS SCRIPT.                                     ##
+-- ##  It is SUPERSEDED and kept only for reference. Re-running it will:       ##
+-- ##    * DROP the live products / categories / subcategories tables         ##
+-- ##      (deleting the current catalogue), and                               ##
+-- ##    * restore old PERMISSIVE policies that let ANY authenticated user    ##
+-- ##      (including customer accounts) write catalogue data / images.       ##
+-- ##  Use supabase/migrations/*.sql (in date order) + supabase/admin_setup.sql##
+-- ##  instead. See FIXES_SETUP.md.                                            ##
+-- ##############################################################################
 -- ==============================================================================
 -- SHRI SHYAM CELEBRATIONS – THE PARTY STORE
 -- ALL-IN-ONE SUPABASE SETUP SCRIPT (SCHEMA + POLICIES + SEED DATA)

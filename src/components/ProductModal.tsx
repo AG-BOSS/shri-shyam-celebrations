@@ -37,9 +37,12 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
 
   if (!product) return null;
 
-  const isOutOfStock = product.availability === 'Out of Stock' || product.inStock === false;
+  // Availability is the source of truth: 'Available on Order' products are
+  // orderable even though inStock is false for them (not on the shelf yet).
+  // Only 'Out of Stock' disables adding to cart.
+  const isOutOfStock = product.availability === 'Out of Stock';
   const isAvailableOnOrder = product.availability === 'Available on Order';
-  const isInStock = !isOutOfStock && !isAvailableOnOrder;
+  const isInStock = product.availability === 'In Stock';
   const isPriceOnRequest = product.price === 'Price on Request' || product.numericPrice <= 0;
 
   const handleWhatsAppEnquiry = () => {
@@ -266,6 +269,8 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                         ? `${product.name} is out of stock`
                         : justAdded
                         ? `Added ${qty} of ${product.name} to cart`
+                        : isAvailableOnOrder
+                        ? `Order ${qty} of ${product.name} now (available on order)`
                         : `Add ${qty} of ${product.name} to cart`
                     }
                     className={`w-full flex items-center justify-center gap-2 font-bold py-3 px-4 rounded-xl transition-all text-xs min-h-[44px] ${
@@ -286,7 +291,7 @@ export const ProductModal: React.FC<ProductModalProps> = ({ product, onClose, on
                     ) : (
                       <>
                         <ShoppingBag className="w-4 h-4" />
-                        <span>Add {qty} to Cart</span>
+                        <span>{isAvailableOnOrder ? 'Order Now' : `Add ${qty} to Cart`}</span>
                       </>
                     )}
                   </button>

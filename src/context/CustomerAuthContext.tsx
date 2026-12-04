@@ -28,6 +28,7 @@ interface CustomerAuthContextType {
   signIn: (email: string, password: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<AuthResult>;
+  signInWithGoogle: () => Promise<AuthResult>;
   updateProfile: (fields: {
     name?: string | null;
     phone?: string | null;
@@ -144,9 +145,24 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const resetPassword: CustomerAuthContextType['resetPassword'] = async (email) => {
     if (!configured) return { success: false, error: NOT_CONFIGURED_MSG };
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-      redirectTo: `${window.location.origin}/login`
+      redirectTo: `${window.location.origin}/reset-password`
     });
     if (error) return { success: false, error: error.message };
+    return { success: true };
+  };
+
+  const signInWithGoogle: CustomerAuthContextType['signInWithGoogle'] = async () => {
+    if (!configured) return { success: false, error: NOT_CONFIGURED_MSG };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}/account` }
+    });
+    if (error) {
+      const msg = /provider|not enabled|disabled|unsupported/i.test(error.message)
+        ? 'Google login is not available yet. Please log in with your email and password instead.'
+        : error.message;
+      return { success: false, error: msg };
+    }
     return { success: true };
   };
 
@@ -180,6 +196,7 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         signIn,
         signOut,
         resetPassword,
+        signInWithGoogle,
         updateProfile,
         refreshProfile
       }}

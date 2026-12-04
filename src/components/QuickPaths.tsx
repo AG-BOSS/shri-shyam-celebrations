@@ -4,11 +4,13 @@ import { Sparkles, ArrowRight } from 'lucide-react';
 interface QuickPathsProps {
   onSelectCategoryFilter: (category: string) => void;
   onSelectSubCategoryFilter?: (subcategory: string) => void;
+  onClearSearch?: () => void;
 }
 
 export const QuickPaths: React.FC<QuickPathsProps> = ({
   onSelectCategoryFilter,
-  onSelectSubCategoryFilter
+  onSelectSubCategoryFilter,
+  onClearSearch
 }) => {
   const quickOptions = [
     {
@@ -46,6 +48,7 @@ export const QuickPaths: React.FC<QuickPathsProps> = ({
   ];
 
   const handleQuickClick = (category: string, subcategory: string) => {
+    onClearSearch?.();
     onSelectCategoryFilter(category);
     if (onSelectSubCategoryFilter) {
       onSelectSubCategoryFilter(subcategory);

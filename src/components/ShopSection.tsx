@@ -1,9 +1,8 @@
-import React, { useState, useMemo } from 'react';
-import { PRODUCTS } from '../data/products';
+import React, { useState, useMemo, useRef } from 'react';
 import type { Product } from '../types';
 import { ProductModal } from './ProductModal';
 import { ProductCard } from './ProductCard';
-import { Search, Sparkles, Filter, Package, ArrowUpDown, RotateCcw, X, MapPin } from 'lucide-react';
+import { Search, Sparkles, Filter, Package, ArrowUpDown, RotateCcw, X, MapPin, ChevronLeft, ChevronRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import type { BackendStatus } from '../services/productService';
 
@@ -36,11 +35,13 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
   const [activeSubcategory, setActiveSubcategory] = useState<string>(selectedSubCategoryFilter || 'All');
   const [availabilityFilter, setAvailabilityFilter] = useState<'All' | 'In Stock' | 'Available on Order'>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'name-asc' | 'name-desc'>('featured');
+  const PAGE_SIZE = 48;
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const subcategoryRowRef = useRef<HTMLDivElement>(null);
 
-  // Fallback to local PRODUCTS if products prop is empty or loading
-  const allProducts = useMemo(() => {
-    return products && products.length > 0 ? products : PRODUCTS;
-  }, [products]);
+  // Never fall back to the stale local list: while loading we show skeletons
+  // instead of wrong counts/prices. fetchProducts itself falls back if needed.
+  const allProducts = useMemo(() => products ?? [], [products]);
 
   // Main Category Tab metadata with dynamic product count
   const mainCategories = useMemo(() => {
@@ -87,6 +88,11 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
       setActiveSubcategory(selectedSubCategoryFilter);
     }
   }, [selectedSubCategoryFilter]);
+
+  // Reset load-more pagination whenever the result set definition changes
+  React.useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedCategoryFilter, activeSubcategory, availabilityFilter, searchQuery, sortBy]);
 
   // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
@@ -264,7 +270,7 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
                     isSelected ? 'bg-[#071A36] text-[#C99A3E]' : 'bg-[#0B2545] text-gray-400'
                   }`}
                 >
-                  {cat.count}
+                  {isLoading ? '…' : cat.count}
                 </span>
               </button>
             );
@@ -274,8 +280,19 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
         {/* ======================================================== */}
         {/* 2. SUBCATEGORY PILLS (Horizontal Scroll on Mobile) */}
         {/* ======================================================== */}
-        <div className="mb-6 bg-[#071A36]/80 p-2.5 sm:p-3 rounded-2xl border border-white/10 max-w-5xl mx-auto">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+        <div className="relative mb-6 bg-[#071A36]/80 p-2.5 sm:p-3 rounded-2xl border border-white/10 max-w-5xl mx-auto">
+          <button
+            type="button"
+            aria-label="Scroll subcategories left"
+            onClick={() => subcategoryRowRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
+            className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0B2545] border border-[#C99A3E]/40 text-[#C99A3E] flex items-center justify-center shadow-lg hover:bg-[#C99A3E] hover:text-[#071A36] transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <div
+            ref={subcategoryRowRef}
+            className="flex items-center gap-1.5 overflow-x-auto pb-2 px-8 [scrollbar-width:thin] [scrollbar-color:#C99A3E_#0B2545] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-[#0B2545] [&::-webkit-scrollbar-thumb]:bg-[#C99A3E] [&::-webkit-scrollbar-thumb]:rounded-full"
+          >
             <span className="text-xs font-semibold text-gray-400 mr-2 flex items-center gap-1 shrink-0 pl-1">
               <Filter className="w-3.5 h-3.5 text-[#C99A3E]" /> Subcategories:
             </span>
@@ -299,6 +316,18 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
               );
             })}
           </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-8 top-0 bottom-0 w-10 bg-gradient-to-l from-[#071A36] to-transparent"
+          />
+          <button
+            type="button"
+            aria-label="Scroll subcategories right"
+            onClick={() => subcategoryRowRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-[#0B2545] border border-[#C99A3E]/40 text-[#C99A3E] flex items-center justify-center shadow-lg hover:bg-[#C99A3E] hover:text-[#071A36] transition-colors"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
         {/* ======================================================== */}
@@ -365,13 +394,23 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
         {/* Results Counter & Filter Reset Status */}
         <div className="flex flex-wrap items-center justify-between text-xs text-gray-400 mb-6 px-1 gap-2">
           <div>
-            Showing <strong className="text-white font-bold">{filteredProducts.length}</strong> of{' '}
-            <strong className="text-[#C99A3E] font-bold">{allProducts.length}</strong> products
+            {isLoading ? (
+              <span className="animate-pulse">Syncing live store catalog…</span>
+            ) : (
+              <>
+            Showing{' '}
+            <strong className="text-white font-bold">
+              {Math.min(visibleCount, filteredProducts.length)}
+            </strong>{' '}
+            of <strong className="text-white font-bold">{filteredProducts.length}</strong> matching
+            {' '}({allProducts.length} total) products
             {selectedCategoryFilter !== 'All' && (
               <span> in <strong className="text-white">{selectedCategoryFilter}</strong></span>
             )}
             {activeSubcategory !== 'All' && (
               <span> &gt; <strong className="text-white">{activeSubcategory}</strong></span>
+            )}
+              </>
             )}
           </div>
 
@@ -412,21 +451,32 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
               <Package className="w-8 h-8" />
             </div>
             <h3 className="text-xl font-serif-display font-bold text-white mb-2">No Products Found</h3>
-            <p className="text-xs sm:text-sm text-gray-300 mb-6 leading-relaxed">
-              We couldn't find any items matching your current filters or search query. Try searching for something else or reset your filters.
+            <p className="text-xs sm:text-sm text-gray-300 mb-3 leading-relaxed">
+              We couldn't find any items matching your current filters
+              {searchQuery ? (
+                <>
+                  {' '}or your search for <strong className="text-white">“{searchQuery}”</strong>
+                </>
+              ) : null}
+              .
+            </p>
+            <p className="text-xs text-gray-400 mb-6 leading-relaxed">
+              Hint: check the spelling, try a shorter word (for example “balloon” or “plate”),
+              or clear your filters to see the full catalog again.
             </p>
             <button
               onClick={handleResetFilters}
               className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] font-bold text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-lg transition-all"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Reset All Filters</span>
+              <span>Clear filters &amp; show all products</span>
             </button>
           </div>
         ) : (
           /* RESPONSIVE 2-COL MOBILE, 3-COL TABLET, 4-COL DESKTOP GRID */
+          <>
           <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5 lg:gap-6">
-            {filteredProducts.map((product) => (
+            {filteredProducts.slice(0, visibleCount).map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
@@ -435,6 +485,21 @@ export const ShopSection: React.FC<ShopSectionProps> = ({
               />
             ))}
           </div>
+          {visibleCount < filteredProducts.length && (
+            <div className="text-center mt-10">
+              <p className="text-xs text-gray-400 mb-3">
+                Showing {Math.min(visibleCount, filteredProducts.length)} of{' '}
+                {filteredProducts.length} products
+              </p>
+              <button
+                onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+                className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] text-[#071A36] font-bold text-sm px-8 py-3.5 rounded-xl shadow-lg transition-all active:scale-[0.98]"
+              >
+                Load more products
+              </button>
+            </div>
+          )}
+          </>
         )}
 
       </div>

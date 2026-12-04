@@ -23,8 +23,48 @@ import {
   createUpiPaymentOrder,
   markOrderPaidUnverified
 } from '../services/customerService';
+import type { CheckoutDetails } from '../services/customerService';
 import { Link } from 'react-router-dom';
 import type { CartItem } from '../types';
+
+type CheckoutFieldErrors = Partial<
+  Record<'customerName' | 'customerPhone' | 'deliveryAddress' | 'neededDate', string>
+>;
+
+interface PaidOrderSnapshot {
+  orderId: string;
+  amount: number;
+  utr: string;
+  name: string;
+  phone: string;
+}
+
+/** Accepts a 10-digit Indian mobile, with optional +91 / 91 / 0 prefix. */
+const normalizeIndianPhone = (raw: string): string | null => {
+  let value = raw.trim().replace(/[\s()-]/g, '');
+  if (value.startsWith('+91')) value = value.slice(3);
+  else if (/^91\d{10}$/.test(value)) value = value.slice(2);
+  else if (/^0\d{10}$/.test(value)) value = value.slice(1);
+  return /^\d{10}$/.test(value) ? `+91${value}` : null;
+};
+
+/** Today as YYYY-MM-DD in local time (for the date input's min). */
+const todayLocalISO = (): string => {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
+const formatNeededDate = (isoDate: string): string => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  if (!year || !month || !day) return isoDate;
+  return new Date(year, month - 1, day).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  });
+};
 
 interface CartDrawerProps {
   isOpen?: boolean;
@@ -44,7 +84,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart: propOnClearCart
 }) => {
   const cart = useCart();
-  const { user } = useCustomerAuth();
+  const { user, profile } = useCustomerAuth();
 
   // Support both context and props
   const isOpen = propIsOpen !== undefined ? propIsOpen : cart.isOpen;
@@ -65,6 +105,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paidNotice, setPaidNotice] = useState(false);
+  const [paidFailed, setPaidFailed] = useState(false);
+  const [paidOrder, setPaidOrder] = useState<PaidOrderSnapshot | null>(null);
+
+  // Checkout details (required for both UPI payment and WhatsApp enquiry,
+  // so the shop can confirm availability/price and pickup or delivery).
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [fulfilmentType, setFulfilmentType] = useState<'pickup' | 'delivery'>('pickup');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [neededDate, setNeededDate] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
+  const [checkoutErrors, setCheckoutErrors] = useState<CheckoutFieldErrors>({});
+
+  // Prefill from the saved customer profile (or sign-up details) without
+  // overwriting anything the customer has already typed.
+  useEffect(() => {
+    const metadataName =
+      typeof user?.user_metadata?.name === 'string' ? user.user_metadata.name : '';
+    const metadataPhone =
+      typeof user?.user_metadata?.phone === 'string' ? user.user_metadata.phone : '';
+    const profileName = profile?.name || metadataName;
+    const profilePhone = profile?.phone || metadataPhone;
+    const profileAddress = profile?.address || '';
+    if (profileName) setCustomerName((prev) => prev || profileName);
+    if (profilePhone) setCustomerPhone((prev) => prev || profilePhone);
+    if (profileAddress) setDeliveryAddress((prev) => prev || profileAddress);
+  }, [profile, user]);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -97,14 +164,73 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     (item) => item.product.price === 'Price on Request' || item.product.numericPrice <= 0
   );
 
+  const requestQuantity = requestItems.reduce((acc, item) => acc + (item.quantity || 1), 0);
+
   const knownSubtotal = pricedItems.reduce(
     (acc, item) => acc + item.product.numericPrice * item.quantity,
     0
   );
 
+  const clearCheckoutError = (field: keyof CheckoutFieldErrors) => {
+    setCheckoutErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  /**
+   * Validates the checkout details form. Returns the details to pass to
+   * saveCustomerOrder / createUpiPaymentOrder, or null (with inline errors
+   * shown and focus moved to the first problem field).
+   */
+  const validateCheckoutDetails = (): CheckoutDetails | null => {
+    const errors: CheckoutFieldErrors = {};
+    const name = customerName.trim();
+    const phone = normalizeIndianPhone(customerPhone);
+    const address = deliveryAddress.trim();
+
+    if (!name) errors.customerName = 'Please enter your name.';
+    if (!phone) {
+      errors.customerPhone =
+        'Please enter a valid 10-digit mobile number (you may add +91 at the start).';
+    }
+    if (fulfilmentType === 'delivery' && !address) {
+      errors.deliveryAddress = 'Please enter your delivery address.';
+    }
+    if (neededDate && neededDate < todayLocalISO()) {
+      errors.neededDate = 'Please choose today or a future date.';
+    }
+
+    setCheckoutErrors(errors);
+    const firstErrorField = (
+      ['customerName', 'customerPhone', 'deliveryAddress', 'neededDate'] as const
+    ).find((field) => errors[field]);
+    if (firstErrorField || !phone) {
+      if (firstErrorField) {
+        document.getElementById(`checkout-${firstErrorField}`)?.focus();
+      }
+      return null;
+    }
+
+    return {
+      customerName: name,
+      customerPhone: phone,
+      fulfilmentType,
+      ...(fulfilmentType === 'delivery' ? { deliveryAddress: address } : {}),
+      ...(neededDate ? { neededDate } : {}),
+      ...(orderNotes.trim() ? { orderNotes: orderNotes.trim() } : {})
+    };
+  };
+
+  const checkoutInputClass = (hasError: boolean) =>
+    `w-full bg-[#071A36] border rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E] ${
+      hasError ? 'border-red-400' : 'border-white/15'
+    }`;
+  const checkoutLabelClass = 'block text-[11px] font-semibold text-gray-200 mb-1';
+  const checkoutErrorClass = 'text-[11px] text-red-300 mt-1';
+
   // Generate clean, human-readable WhatsApp Enquiry Message
   const handleEnquireWhatsApp = () => {
     if (items.length === 0) return;
+    const checkout = validateCheckoutDetails();
+    if (!checkout) return;
 
     try {
       confetti({
@@ -130,14 +256,25 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       })
       .join('\n\n');
 
-    let summaryBlock = `\n\n*Total Selected Items:* ${totalItems}`;
+    let summaryBlock = `\n\n*Total Quantity:* ${totalItems} ${totalItems === 1 ? 'item' : 'items'} (${items.length} ${items.length === 1 ? 'product' : 'products'})`;
     if (pricedItems.length > 0 && requestItems.length === 0) {
       summaryBlock += `\n*Known Item Value:* ₹${knownSubtotal.toLocaleString('en-IN')}`;
     } else if (pricedItems.length > 0 && requestItems.length > 0) {
-      summaryBlock += `\n*Known Item Value:* ₹${knownSubtotal.toLocaleString('en-IN')}\n*Additional Items:* ${requestItems.length} item(s) (Price on Request)`;
+      summaryBlock += `\n*Known Item Value:* ₹${knownSubtotal.toLocaleString('en-IN')}\n*Additional Items:* ${requestQuantity} ${requestQuantity === 1 ? 'item' : 'items'} (${requestItems.length} ${requestItems.length === 1 ? 'product' : 'products'}, Price on Request)`;
     } else {
       summaryBlock += `\n*Estimated Price:* Price on Request (To be confirmed by store)`;
     }
+
+    const detailsLines = [
+      '*My Details:*',
+      `Name: ${checkout.customerName}`,
+      `Phone: ${checkout.customerPhone}`,
+      checkout.fulfilmentType === 'delivery'
+        ? `Delivery Address: ${checkout.deliveryAddress}`
+        : 'Pickup: From store (Opposite Agarwal & Sons Grocery)',
+      ...(checkout.neededDate ? [`Needed By: ${formatNeededDate(checkout.neededDate)}`] : []),
+      ...(checkout.orderNotes ? [`Notes: ${checkout.orderNotes}`] : [])
+    ];
 
     const message = [
       'Hello Shri Shyam Celebrations,',
@@ -146,7 +283,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       '',
       itemListText,
       summaryBlock,
-      '*Store Location for Pickup/Delivery:* Opposite Agarwal & Sons Grocery',
+      '',
+      ...detailsLines,
       '',
       'Please share the current price and availability for these items.',
       '',
@@ -160,7 +298,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     // Logged-in customers: save this enquiry to their order history.
     // Done after window.open so popup blockers never eat the WhatsApp tab.
     if (user) {
-      void saveCustomerOrder(user.id, items, pricedItems.length > 0 ? knownSubtotal : null).then(
+      void saveCustomerOrder(
+        user.id,
+        items,
+        pricedItems.length > 0 ? knownSubtotal : null,
+        checkout
+      ).then(
         (saved) => setOrderSavedNotice(saved)
       );
     }
@@ -187,8 +330,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handlePayNow = async () => {
     if (!user || !canPayOnline || paymentBusy) return;
+    const checkout = validateCheckoutDetails();
+    if (!checkout) return;
     setPaymentError(null);
     setPaidNotice(false);
+    setPaidFailed(false);
+    setPaidOrder(null);
     if (!upiConfigured) {
       setPaymentError(
         'Online payment is being set up. Please enquire on WhatsApp for now — we will confirm your order there.'
@@ -196,7 +343,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       return;
     }
     setPaymentBusy(true);
-    const orderId = await createUpiPaymentOrder(user.id, items, knownSubtotal);
+    const orderId = await createUpiPaymentOrder(user.id, items, knownSubtotal, checkout);
     setPaymentBusy(false);
     if (!orderId) {
       setPaymentError(
@@ -213,17 +360,44 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handleIHavePaid = async () => {
     if (!user || !paymentOrderId || paymentBusy) return;
+    const snapshot: PaidOrderSnapshot = {
+      orderId: paymentOrderId,
+      amount: paymentAmount,
+      utr: utr.trim(),
+      name: customerName.trim(),
+      phone: normalizeIndianPhone(customerPhone) ?? customerPhone.trim()
+    };
+    setPaidOrder(snapshot);
     setPaymentBusy(true);
     const ok = await markOrderPaidUnverified(user.id, paymentOrderId, utr, paymentMethod);
     setPaymentBusy(false);
     setPaymentSheetOpen(false);
     if (ok) {
+      setPaymentError(null);
+      setPaidFailed(false);
       setPaidNotice(true);
     } else {
+      setPaidNotice(false);
+      setPaidFailed(true);
       setPaymentError(
-        'Payment noted, but we could not update your order online. Please share your payment screenshot on WhatsApp so we can confirm.'
+        'We could not update your order online, so your payment is not confirmed yet. Please share your payment screenshot on WhatsApp so we can verify and confirm your order.'
       );
     }
+  };
+
+  const paidWhatsAppUrl = (snapshot: PaidOrderSnapshot) => {
+    const lines = [
+      'Hello Shri Shyam Celebrations,',
+      '',
+      `I have paid ₹${snapshot.amount.toLocaleString('en-IN')} via UPI for my order.`,
+      `Order Reference: ${snapshot.orderId}`,
+      ...(snapshot.utr ? [`UTR / Transaction ID: ${snapshot.utr}`] : []),
+      `Name: ${snapshot.name}`,
+      `Phone: ${snapshot.phone}`,
+      '',
+      'Please confirm my order. Thank you.'
+    ];
+    return `https://wa.me/919800312493?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
   const handleConfirmClear = () => {
@@ -449,14 +623,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {/* 4. Footer Pricing & WhatsApp Enquiry Section */}
           {items.length > 0 && (
-            <div className="p-4 sm:p-5 bg-[#0B2545] border-t border-white/10 space-y-3.5 shrink-0">
+            <div className="p-4 sm:p-5 bg-[#0B2545] border-t border-white/10 space-y-3.5 shrink-0 overflow-y-auto max-h-[74dvh]">
               
               {/* Pricing Breakdown */}
               <div className="space-y-1.5 bg-[#071A36] p-3.5 rounded-xl border border-white/10">
                 <div className="flex items-center justify-between text-xs text-gray-300">
                   <span>Selected Products:</span>
                   <span className="font-bold text-white">
-                    {items.length} {items.length === 1 ? 'type' : 'types'} ({totalItems} {totalItems === 1 ? 'item' : 'items'})
+                    {items.length} {items.length === 1 ? 'product' : 'products'} ({totalItems} {totalItems === 1 ? 'item' : 'items'} total)
                   </span>
                 </div>
 
@@ -473,7 +647,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <div className="flex items-center justify-between text-xs text-amber-300/90">
                     <span>Additional items:</span>
                     <span className="font-semibold text-[11px]">
-                      {requestItems.length} {requestItems.length === 1 ? 'item' : 'items'} (Price on Request)
+                      {requestItems.length} {requestItems.length === 1 ? 'product' : 'products'} ({requestQuantity} {requestQuantity === 1 ? 'item' : 'items'}, Price on Request)
                     </span>
                   </div>
                 )}
@@ -488,10 +662,183 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
               </div>
 
+
+              {/* Checkout Details Form (before Pay / WhatsApp) */}
+              <div className="space-y-3 bg-[#071A36] p-3.5 rounded-xl border border-white/10">
+                <div>
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Your Details
+                  </h3>
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    We need your name and phone number so the shop can confirm price,
+                    availability and pickup or delivery with you.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="checkout-customerName" className={checkoutLabelClass}>
+                      Your Name *
+                    </label>
+                    <input
+                      id="checkout-customerName"
+                      value={customerName}
+                      onChange={(e) => {
+                        setCustomerName(e.target.value);
+                        clearCheckoutError('customerName');
+                      }}
+                      placeholder="e.g. Rahul Sharma"
+                      autoComplete="name"
+                      aria-invalid={Boolean(checkoutErrors.customerName)}
+                      aria-describedby={
+                        checkoutErrors.customerName ? 'checkout-customerName-error' : undefined
+                      }
+                      className={checkoutInputClass(Boolean(checkoutErrors.customerName))}
+                    />
+                    {checkoutErrors.customerName && (
+                      <p id="checkout-customerName-error" role="alert" className={checkoutErrorClass}>
+                        {checkoutErrors.customerName}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="checkout-customerPhone" className={checkoutLabelClass}>
+                      Mobile Number *
+                    </label>
+                    <input
+                      id="checkout-customerPhone"
+                      value={customerPhone}
+                      onChange={(e) => {
+                        setCustomerPhone(e.target.value);
+                        clearCheckoutError('customerPhone');
+                      }}
+                      placeholder="10-digit mobile number"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      aria-invalid={Boolean(checkoutErrors.customerPhone)}
+                      aria-describedby={
+                        checkoutErrors.customerPhone ? 'checkout-customerPhone-error' : undefined
+                      }
+                      className={checkoutInputClass(Boolean(checkoutErrors.customerPhone))}
+                    />
+                    {checkoutErrors.customerPhone && (
+                      <p id="checkout-customerPhone-error" role="alert" className={checkoutErrorClass}>
+                        {checkoutErrors.customerPhone}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <span className={checkoutLabelClass}>Pickup or Delivery?</span>
+                  <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pickup or delivery">
+                    <button
+                      type="button"
+                      onClick={() => setFulfilmentType('pickup')}
+                      aria-pressed={fulfilmentType === 'pickup'}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                        fulfilmentType === 'pickup'
+                          ? 'bg-[#C99A3E] text-[#071A36] border-[#C99A3E]'
+                          : 'bg-[#0B2545] text-gray-300 border-white/15 hover:border-[#C99A3E]/60'
+                      }`}
+                    >
+                      Pickup from Store
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFulfilmentType('delivery')}
+                      aria-pressed={fulfilmentType === 'delivery'}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                        fulfilmentType === 'delivery'
+                          ? 'bg-[#C99A3E] text-[#071A36] border-[#C99A3E]'
+                          : 'bg-[#0B2545] text-gray-300 border-white/15 hover:border-[#C99A3E]/60'
+                      }`}
+                    >
+                      Home Delivery
+                    </button>
+                  </div>
+                </div>
+
+                {fulfilmentType === 'delivery' && (
+                  <div>
+                    <label htmlFor="checkout-deliveryAddress" className={checkoutLabelClass}>
+                      Delivery Address *
+                    </label>
+                    <textarea
+                      id="checkout-deliveryAddress"
+                      value={deliveryAddress}
+                      onChange={(e) => {
+                        setDeliveryAddress(e.target.value);
+                        clearCheckoutError('deliveryAddress');
+                      }}
+                      placeholder="House / flat, street, area, landmark"
+                      rows={2}
+                      autoComplete="street-address"
+                      aria-invalid={Boolean(checkoutErrors.deliveryAddress)}
+                      aria-describedby={
+                        checkoutErrors.deliveryAddress
+                          ? 'checkout-deliveryAddress-error'
+                          : undefined
+                      }
+                      className={checkoutInputClass(Boolean(checkoutErrors.deliveryAddress))}
+                    />
+                    {checkoutErrors.deliveryAddress && (
+                      <p
+                        id="checkout-deliveryAddress-error"
+                        role="alert"
+                        className={checkoutErrorClass}
+                      >
+                        {checkoutErrors.deliveryAddress}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="checkout-neededDate" className={checkoutLabelClass}>
+                      Needed By (optional)
+                    </label>
+                    <input
+                      id="checkout-neededDate"
+                      type="date"
+                      value={neededDate}
+                      min={todayLocalISO()}
+                      onChange={(e) => {
+                        setNeededDate(e.target.value);
+                        clearCheckoutError('neededDate');
+                      }}
+                      aria-invalid={Boolean(checkoutErrors.neededDate)}
+                      aria-describedby={
+                        checkoutErrors.neededDate ? 'checkout-neededDate-error' : undefined
+                      }
+                      className={`${checkoutInputClass(Boolean(checkoutErrors.neededDate))} [color-scheme:dark]`}
+                    />
+                    {checkoutErrors.neededDate && (
+                      <p id="checkout-neededDate-error" role="alert" className={checkoutErrorClass}>
+                        {checkoutErrors.neededDate}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="checkout-orderNotes" className={checkoutLabelClass}>
+                      Notes (optional)
+                    </label>
+                    <input
+                      id="checkout-orderNotes"
+                      value={orderNotes}
+                      onChange={(e) => setOrderNotes(e.target.value)}
+                      placeholder="Anything we should know?"
+                      className={checkoutInputClass(false)}
+                    />
+                  </div>
+                </div>
+              </div>
+
               {!user && (
                 <p className="text-[11px] text-center text-gray-300">
                   <Link
-                    to="/login"
+                    to="/login?next=/account"
                     state={{ from: '/account' }}
                     onClick={onClose}
                     className="text-[#C99A3E] font-semibold hover:underline"
@@ -503,31 +850,73 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               )}
 
               {paymentError && (
-                <p role="alert" className="text-[11px] text-center text-amber-300 bg-amber-950/60 border border-amber-500/40 rounded-xl px-3 py-2">
-                  {paymentError}
-                </p>
+                <div
+                  role="alert"
+                  className="text-[11px] text-center text-amber-300 bg-amber-950/60 border border-amber-500/40 rounded-xl px-3 py-2 space-y-2"
+                >
+                  <p>{paymentError}</p>
+                  {paidFailed && paidOrder && (
+                    <a
+                      href={paidWhatsAppUrl(paidOrder)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all active:scale-[0.98]"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 fill-white shrink-0" />
+                      <span>Share Screenshot on WhatsApp</span>
+                    </a>
+                  )}
+                </div>
               )}
               {paidNotice && (
-                <p role="status" className="text-[11px] text-center text-emerald-200 bg-emerald-950/70 border border-emerald-500/40 rounded-xl px-3 py-2">
-                  Thank you! Your payment is submitted for verification. We will confirm your
-                  order once we see it in our UPI app — you can track it in My Account.
-                </p>
+                <div
+                  role="status"
+                  className="text-[11px] text-center text-emerald-200 bg-emerald-950/70 border border-emerald-500/40 rounded-xl px-3 py-2 space-y-2"
+                >
+                  <p>
+                    Thank you! Your payment is submitted for verification. We will confirm your
+                    order once we see it in our UPI app — you can track it in My Account.
+                  </p>
+                  {paidOrder && (
+                    <a
+                      href={paidWhatsAppUrl(paidOrder)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#20ba5a] text-white font-bold text-xs px-4 py-2.5 rounded-xl transition-all active:scale-[0.98]"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 fill-white shrink-0" />
+                      <span>Confirm on WhatsApp</span>
+                    </a>
+                  )}
+                </div>
               )}
 
               {/* Action Buttons */}
               <div className="space-y-2">
                 {/* Pay Now via UPI (GPay / PhonePe / any UPI app) */}
                 {!user ? (
-                  <Link
-                    to="/login"
-                    state={{ from: '/account' }}
-                    onClick={onClose}
-                    aria-label="Log in to pay online"
-                    className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] hover:from-[#E5BA55] hover:to-[#C99A3E] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm active:scale-[0.98] min-h-[46px]"
-                  >
-                    <CreditCard className="w-4 h-4 shrink-0" />
-                    <span>Log in to Pay Online</span>
-                  </Link>
+                  requestItems.length > 0 ? (
+                    <button
+                      type="button"
+                      disabled
+                      aria-label="Online payment unavailable for price-on-request items"
+                      className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm min-h-[46px] opacity-50 cursor-not-allowed"
+                    >
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                      <span>Pay Online Unavailable</span>
+                    </button>
+                  ) : (
+                    <Link
+                      to="/login?next=/account"
+                      state={{ from: '/account' }}
+                      onClick={onClose}
+                      aria-label="Log in to pay online"
+                      className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] hover:from-[#E5BA55] hover:to-[#C99A3E] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm active:scale-[0.98] min-h-[46px]"
+                    >
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                      <span>Log in to Pay Online</span>
+                    </Link>
+                  )
                 ) : (
                   <button
                     onClick={handlePayNow}
@@ -545,21 +934,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </span>
                   </button>
                 )}
-                {user && !canPayOnline && items.length > 0 && (
+                {requestItems.length > 0 && items.length > 0 && (
                   <p className="text-[11px] text-center text-gray-400">
-                    Online payment is available when every item has a price. For
-                    price-on-request items, please enquire on WhatsApp first.
+                    Online payment is unavailable because{' '}
+                    {requestQuantity === 1
+                      ? '1 item in your cart is'
+                      : `${requestQuantity} items in your cart are`}{' '}
+                    Price on Request — the shop must confirm that price first. Please enquire
+                    on WhatsApp and we will confirm the total there.
                   </p>
                 )}
 
                 {/* WhatsApp Enquiry */}
                 <button
                   onClick={handleEnquireWhatsApp}
-                  aria-label={`Enquire on WhatsApp for ${totalItems} items`}
+                  aria-label={`Enquire on WhatsApp for ${totalItems} ${totalItems === 1 ? 'item' : 'items'}`}
                   className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#25D366] to-[#1ebe5d] hover:from-[#20ba5a] hover:to-[#17a850] text-white font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm active:scale-[0.98] min-h-[46px]"
                 >
                   <MessageSquare className="w-4 h-4 fill-white shrink-0" />
-                  <span>Enquire on WhatsApp ({totalItems} Items)</span>
+                  <span>
+                    Enquire on WhatsApp ({totalItems} {totalItems === 1 ? 'Item' : 'Items'})
+                  </span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
 

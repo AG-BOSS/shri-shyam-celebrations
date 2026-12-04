@@ -12,7 +12,8 @@ import {
   X,
   ShieldCheck,
   Store,
-  Sparkles
+  Sparkles,
+  ShoppingBag
 } from 'lucide-react';
 import { SeoHead } from '../SeoHead';
 
@@ -28,6 +29,7 @@ export const AdminLayout: React.FC = () => {
 
   const navItems = [
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/admin/orders', label: 'Orders', icon: ShoppingBag },
     { to: '/admin/products', label: 'All Products', icon: Package, end: true },
     { to: '/admin/products/new', label: 'Add Product', icon: PlusCircle },
     { to: '/admin/categories', label: 'Categories', icon: Layers },

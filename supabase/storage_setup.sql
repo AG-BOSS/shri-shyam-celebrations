@@ -1,3 +1,12 @@
+-- ##############################################################################
+-- ##  WARNING: DO NOT RE-RUN THIS SCRIPT.                                     ##
+-- ##  It is SUPERSEDED and kept only for reference. Its policies are          ##
+-- ##  PERMISSIVE: they let ANY authenticated user (including customer         ##
+-- ##  accounts) upload, update and delete product images in store-images.     ##
+-- ##  Admin-only storage policies now live in supabase/admin_setup.sql and    ##
+-- ##  supabase/migrations/20261204020000_fix_all_gaps.sql — run those         ##
+-- ##  instead. See FIXES_SETUP.md.                                            ##
+-- ##############################################################################
 -- ==============================================================================
 -- SHRI SHYAM CELEBRATIONS – SUPABASE STORAGE SETUP SCRIPT
 -- Run this script in the Supabase SQL Editor to configure the "store-images" bucket

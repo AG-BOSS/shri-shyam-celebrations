@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, LogIn, MailCheck, UserPlus } from 'lucide-react';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 
@@ -10,7 +10,10 @@ const inputClass =
 const labelClass = 'block text-xs font-semibold tracking-wide text-[#F8F3E8]/80 mb-1.5';
 
 export const Login: React.FC = () => {
-  const { user, loading, configured, signIn, signUp, resetPassword } = useCustomerAuth();
+  const { user, loading, configured, signIn, signUp, resetPassword, signInWithGoogle } =
+    useCustomerAuth();
+  const [searchParams] = useSearchParams();
+  const [googleBusy, setGoogleBusy] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const nextPath =
@@ -25,9 +28,43 @@ export const Login: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // A password-recovery link establishes a session; it must land on the
+  // reset page, not auto-redirect into the account (which would loop/skip
+  // setting a new password).
+  const isRecoveryLink =
+    window.location.hash.includes('type=recovery') ||
+    searchParams.get('type') === 'recovery';
+
   useEffect(() => {
+    if (isRecoveryLink) {
+      navigate(`/reset-password${window.location.hash}`, { replace: true });
+      return;
+    }
     if (!loading && user) navigate(nextPath, { replace: true });
-  }, [loading, user, navigate, nextPath]);
+  }, [loading, user, navigate, nextPath, isRecoveryLink]);
+
+  const loginMessage =
+    searchParams.get('message') === 'login-required'
+      ? 'Please log in to view your account, saved cart and past orders.'
+      : null;
+
+  const handleGoogleLogin = async () => {
+    setError(null);
+    setNotice(null);
+    setGoogleBusy(true);
+    try {
+      const result = await signInWithGoogle();
+      if (!result.success) {
+        setError(
+          result.error ??
+            'Google login is not available yet. Please log in with your email and password instead.'
+        );
+      }
+      // On success the browser redirects to Google, then back to /account.
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -109,7 +146,11 @@ export const Login: React.FC = () => {
                   : 'Welcome back'}
             </h1>
             <p className="text-xs text-gray-300 mt-1.5 leading-relaxed">
-              Log in to see your saved cart and past orders whenever you visit.
+              {mode === 'signup'
+                ? 'Create an account to save your cart and see your past orders whenever you visit.'
+                : mode === 'forgot'
+                  ? 'Enter your account email and we will send you a link to set a new password.'
+                  : 'Log in to see your saved cart and past orders whenever you visit.'}
             </p>
           </div>
 
@@ -147,6 +188,11 @@ export const Login: React.FC = () => {
             </div>
           )}
 
+          {loginMessage && !error && !notice && (
+            <div className="mb-4 p-3.5 rounded-xl bg-[#071A36] border border-[#C99A3E]/40 text-xs text-[#F8F3E8] leading-relaxed">
+              {loginMessage}
+            </div>
+          )}
           {error && (
             <div className="mb-4 p-3.5 rounded-xl bg-red-950/60 border border-red-500/40 text-xs text-red-200 leading-relaxed">
               {error}
@@ -157,6 +203,31 @@ export const Login: React.FC = () => {
               <MailCheck className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{notice}</span>
             </div>
+          )}
+
+          {mode !== 'forgot' && (
+            <>
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={googleBusy || busy || !configured}
+                className="w-full flex items-center justify-center gap-2 bg-white hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed text-gray-800 font-bold py-3 rounded-xl shadow transition-all active:scale-[0.98] text-sm mb-4"
+              >
+                {googleBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <span aria-hidden="true" className="font-extrabold text-base leading-none">
+                    <span className="text-[#4285F4]">G</span>
+                  </span>
+                )}
+                Continue with Google
+              </button>
+              <div className="flex items-center gap-3 mb-4" aria-hidden="true">
+                <span className="flex-1 h-px bg-white/10" />
+                <span className="text-[11px] uppercase tracking-widest text-gray-400">or</span>
+                <span className="flex-1 h-px bg-white/10" />
+              </div>
+            </>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -260,6 +331,17 @@ export const Login: React.FC = () => {
                 </button>
               </p>
             )}
+            <p className="pt-2 text-gray-400">
+              By continuing you agree to our{' '}
+              <Link to="/terms" className="text-[#C99A3E] hover:underline font-medium">
+                Terms &amp; Conditions
+              </Link>{' '}
+              and{' '}
+              <Link to="/privacy" className="text-[#C99A3E] hover:underline font-medium">
+                Privacy Policy
+              </Link>
+              .
+            </p>
             {mode === 'signup' && (
               <p>
                 Already have an account?{' '}

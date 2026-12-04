@@ -204,6 +204,12 @@ export interface Database {
           payment_method: string | null
           payment_reference: string | null
           payment_status: string | null
+          customer_name: string | null
+          customer_phone: string | null
+          fulfilment_type: string | null
+          delivery_address: string | null
+          needed_date: string | null
+          order_notes: string | null
           created_at: string
           updated_at: string
         }
@@ -215,6 +221,12 @@ export interface Database {
           payment_method?: string | null
           payment_reference?: string | null
           payment_status?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          fulfilment_type?: string | null
+          delivery_address?: string | null
+          needed_date?: string | null
+          order_notes?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -226,6 +238,12 @@ export interface Database {
           payment_method?: string | null
           payment_reference?: string | null
           payment_status?: string | null
+          customer_name?: string | null
+          customer_phone?: string | null
+          fulfilment_type?: string | null
+          delivery_address?: string | null
+          needed_date?: string | null
+          order_notes?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -268,6 +286,10 @@ export interface Database {
     Functions: {
       is_admin: {
         Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      mark_order_paid_unverified: {
+        Args: { p_order_id: string; p_utr: string; p_method: string }
         Returns: boolean
       }
     }

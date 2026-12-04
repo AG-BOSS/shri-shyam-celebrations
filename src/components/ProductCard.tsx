@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { Product } from '../types';
-import { MessageSquare, Eye, ShoppingBag, Sparkles, Check, Clock, AlertCircle } from 'lucide-react';
+import { MessageSquare, Eye, ShoppingBag, Sparkles, Check, Clock, AlertCircle, Heart } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useWishlist } from '../context/WishlistContext';
 
 interface ProductCardProps {
   product: Product;
@@ -14,10 +16,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onAddToCart
 }) => {
   const [justAdded, setJustAdded] = useState(false);
+  const wishlist = useWishlist();
+  const inWishlist = wishlist.has(product.id);
 
-  const isOutOfStock = product.availability === 'Out of Stock' || product.inStock === false;
+  // Availability is the source of truth: 'Available on Order' products are
+  // orderable even though inStock is false for them (not on the shelf yet).
+  // Only 'Out of Stock' disables adding to cart.
+  const isOutOfStock = product.availability === 'Out of Stock';
   const isAvailableOnOrder = product.availability === 'Available on Order';
-  const isInStock = !isOutOfStock && !isAvailableOnOrder;
+  const isInStock = product.availability === 'In Stock';
   const isPriceOnRequest = product.price === 'Price on Request' || product.numericPrice <= 0;
 
   const handleWhatsAppEnquiry = (e: React.MouseEvent) => {
@@ -60,19 +67,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   return (
     <div
       onClick={() => onOpenQuickView(product)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpenQuickView(product);
-        }
-      }}
-      aria-label={`View details for ${product.name}`}
       className="group cursor-pointer rounded-2xl bg-[#071A36] border border-[#C99A3E]/20 hover:border-[#C99A3E]/70 overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between relative focus:outline-none focus:ring-2 focus:ring-[#C99A3E]"
     >
       {/* 1. PRODUCT IMAGE CONTAINER (Consistent Aspect Ratio & No Distortion/Chopping) */}
       <div className="relative aspect-square w-full overflow-hidden bg-[#051329] flex items-center justify-center p-3 border-b border-white/5">
+        <Link
+          to={`/product/${product.id}`}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`View product page for ${product.name}`}
+          className="block w-full h-full focus:outline-none focus:ring-2 focus:ring-[#C99A3E] rounded-lg"
+        >
         <img
           src={product.image}
           alt={product.name}
@@ -91,6 +95,30 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 : '/assets/category_cakes.jpg';
           }}
         />
+        </Link>
+
+        {/* Wishlist heart toggle */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            wishlist.toggle(product);
+          }}
+          aria-pressed={inWishlist}
+          aria-label={
+            inWishlist
+              ? `Remove ${product.name} from wishlist`
+              : `Add ${product.name} to wishlist`
+          }
+          title={inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
+          className={`absolute bottom-2.5 right-2.5 z-10 w-9 h-9 rounded-full flex items-center justify-center border backdrop-blur-md shadow-md transition-all active:scale-95 focus:outline-none focus:ring-2 focus:ring-[#C99A3E] ${
+            inWishlist
+              ? 'bg-[#C2185B] border-[#C2185B] text-white'
+              : 'bg-[#071A36]/90 border-[#C99A3E]/40 text-gray-200 hover:text-[#C2185B] hover:border-[#C2185B]/60'
+          }`}
+        >
+          <Heart className={`w-4 h-4 ${inWishlist ? 'fill-white' : ''}`} />
+        </button>
 
         {/* Subcategory Pill Tag */}
         <span className="absolute top-2.5 left-2.5 bg-[#071A36]/90 backdrop-blur-md border border-[#C99A3E]/30 text-[#C99A3E] text-[10px] font-bold px-2 py-0.5 rounded-md shadow-sm uppercase tracking-wider">
@@ -139,7 +167,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             title={product.name}
             className="text-xs sm:text-sm font-bold text-white group-hover:text-[#C99A3E] transition-colors line-clamp-2 leading-snug min-h-[2.4rem]"
           >
-            {product.name}
+            <Link
+              to={`/product/${product.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="hover:underline focus:outline-none focus:ring-2 focus:ring-[#C99A3E] rounded"
+            >
+              {product.name}
+            </Link>
           </h3>
 
           {/* Price Presentation (₹XXX or Price on Request) */}
@@ -182,6 +216,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   ? `${product.name} is out of stock`
                   : justAdded
                   ? `Added ${product.name} to cart`
+                  : isAvailableOnOrder
+                  ? `Order ${product.name} now (available on order)`
                   : `Add ${product.name} to cart`
               }
               className={`w-full flex items-center justify-center gap-1.5 font-semibold text-xs py-1.5 px-3 rounded-xl transition-all min-h-[32px] ${
@@ -202,7 +238,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               ) : (
                 <>
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Add to Cart</span>
+                  <span>{isAvailableOnOrder ? 'Order Now' : 'Add to Cart'}</span>
                 </>
               )}
             </button>

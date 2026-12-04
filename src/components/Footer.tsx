@@ -1,5 +1,6 @@
 import React from 'react';
 import { Phone, MapPin, Sparkles, MessageSquare, Heart, ShoppingBag } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 
 interface FooterProps {
@@ -74,6 +75,10 @@ export const Footer: React.FC<FooterProps> = ({ onSelectCategoryFilter }) => {
               <li><a href="#categories" className="hover:text-[#C99A3E] transition-colors">Departments</a></li>
               <li><a href="#themes" className="hover:text-[#C99A3E] transition-colors">Party Themes</a></li>
               <li><a href="#location" className="hover:text-[#C99A3E] transition-colors">Store Location</a></li>
+              <li><Link to="/privacy" className="hover:text-[#C99A3E] transition-colors">Privacy Policy</Link></li>
+              <li><Link to="/terms" className="hover:text-[#C99A3E] transition-colors">Terms &amp; Conditions</Link></li>
+              <li><Link to="/refund" className="hover:text-[#C99A3E] transition-colors">Refund &amp; Cancellation</Link></li>
+              <li><Link to="/delivery" className="hover:text-[#C99A3E] transition-colors">Delivery &amp; Pickup</Link></li>
             </ul>
           </div>
 
@@ -123,9 +128,9 @@ export const Footer: React.FC<FooterProps> = ({ onSelectCategoryFilter }) => {
               <div className="flex items-center gap-2.5">
                 <Phone className="w-4 h-4 text-[#C99A3E] shrink-0" />
                 <div className="flex gap-2">
-                  <a href="tel:9800312493" className="hover:text-[#C99A3E]">9800312493</a>
+                  <a href="tel:+919800312493" className="hover:text-[#C99A3E]">9800312493</a>
                   <span>/</span>
-                  <a href="tel:8927688237" className="hover:text-[#C99A3E]">8927688237</a>
+                  <a href="tel:+918927688237" className="hover:text-[#C99A3E]">8927688237</a>
                 </div>
               </div>
               <div className="flex items-center gap-2.5">

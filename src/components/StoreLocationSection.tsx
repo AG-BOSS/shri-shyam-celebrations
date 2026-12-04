@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapPin, Phone, MessageSquare, Sparkles, CheckCircle2 } from 'lucide-react';
+import { MapPin, Phone, MessageSquare, Sparkles, CheckCircle2, Navigation } from 'lucide-react';
 
 export const StoreLocationSection: React.FC = () => {
   const handleWhatsApp = () => {
@@ -86,12 +86,32 @@ export const StoreLocationSection: React.FC = () => {
               </button>
 
               <a
-                href="tel:9800312493"
-                aria-label="Call Shri Shyam Celebrations"
+                href="tel:+919800312493"
+                aria-label="Call Shri Shyam Celebrations on 9800312493"
                 className="inline-flex items-center gap-2 bg-[#0B2545] hover:bg-[#12335C] text-white border border-[#C99A3E]/40 font-semibold text-xs sm:text-sm px-5 py-3.5 rounded-xl transition-all"
               >
                 <Phone className="w-4 h-4 text-[#C99A3E]" />
                 <span>Call: 9800312493</span>
+              </a>
+
+              <a
+                href="tel:+918927688237"
+                aria-label="Call Shri Shyam Celebrations on 8927688237"
+                className="inline-flex items-center gap-2 bg-[#0B2545] hover:bg-[#12335C] text-white border border-[#C99A3E]/40 font-semibold text-xs sm:text-sm px-5 py-3.5 rounded-xl transition-all"
+              >
+                <Phone className="w-4 h-4 text-[#C99A3E]" />
+                <span>Call: 8927688237</span>
+              </a>
+
+              <a
+                href="https://www.google.com/maps/dir/?api=1&destination=Shri%20Shyam%20Celebrations%20opposite%20Agarwal%20%26%20Sons%20Grocery"
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Get directions to Shri Shyam Celebrations on Google Maps"
+                className="inline-flex items-center gap-2 bg-[#0B2545] hover:bg-[#12335C] text-white border border-[#C99A3E]/40 font-semibold text-xs sm:text-sm px-5 py-3.5 rounded-xl transition-all"
+              >
+                <Navigation className="w-4 h-4 text-[#C99A3E]" />
+                <span>Get Directions</span>
               </a>
             </div>
 

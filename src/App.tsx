@@ -3,11 +3,15 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AdminAuthProvider } from './context/AdminAuthContext';
 import { CustomerAuthProvider } from './context/CustomerAuthContext';
 import { CartProvider } from './context/CartContext';
+import { WishlistProvider } from './context/WishlistContext';
 import { ProtectedRoute } from './components/admin/ProtectedRoute';
 import { CustomerHome } from './pages/CustomerHome';
 import { Login } from './pages/Login';
 import { Account } from './pages/Account';
 import { NotFound } from './pages/NotFound';
+import { PolicyPage } from './pages/PolicyPage';
+import { ResetPassword } from './pages/ResetPassword';
+import { ProductDetail } from './pages/ProductDetail';
 
 // Code-split admin components to keep the customer-facing bundle fast & lightweight
 const AdminLogin = lazy(() =>
@@ -28,6 +32,9 @@ const AdminProductForm = lazy(() =>
 const AdminCategories = lazy(() =>
   import('./pages/admin/AdminCategories').then((m) => ({ default: m.AdminCategories }))
 );
+const AdminOrders = lazy(() =>
+  import('./pages/admin/AdminOrders').then((m) => ({ default: m.AdminOrders }))
+);
 
 const AdminLoadingFallback = () => (
   <div className="min-h-screen bg-[#071A36] text-white flex flex-col items-center justify-center p-4">
@@ -43,12 +50,19 @@ export function App() {
     <AdminAuthProvider>
       <CustomerAuthProvider>
       <CartProvider>
+      <WishlistProvider>
         <BrowserRouter>
           <Routes>
             {/* 1. Public Customer Storefront (Instant direct bundle) */}
             <Route path="/" element={<CustomerHome />} />
             <Route path="/login" element={<Login />} />
             <Route path="/account" element={<Account />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/product/:id" element={<ProductDetail />} />
+            <Route path="/privacy" element={<PolicyPage variant="privacy" />} />
+            <Route path="/terms" element={<PolicyPage variant="terms" />} />
+            <Route path="/refund" element={<PolicyPage variant="refund" />} />
+            <Route path="/delivery" element={<PolicyPage variant="delivery" />} />
 
             {/* 2. Admin Authentication (Code-split on demand) */}
             <Route
@@ -82,6 +96,16 @@ export function App() {
               {/* Category & Subcategory Management */}
               <Route path="categories" element={<AdminCategories />} />
 
+              {/* Orders */}
+              <Route
+                path="orders"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminOrders />
+                  </Suspense>
+                }
+              />
+
               {/* Fallback inside admin */}
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Route>
@@ -90,6 +114,7 @@ export function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
+      </WishlistProvider>
       </CartProvider>
       </CustomerAuthProvider>
     </AdminAuthProvider>

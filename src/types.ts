@@ -52,6 +52,14 @@ export interface CustomerOrder {
   payment_method?: string | null;
   payment_reference?: string | null;
   payment_status?: string | null;
+  // Checkout snapshot (added by 20261204020000_fix_all_gaps.sql; null on
+  // orders placed before that migration or without checkout details).
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  fulfilment_type?: string | null; // 'pickup' | 'delivery'
+  delivery_address?: string | null;
+  needed_date?: string | null; // ISO date (YYYY-MM-DD)
+  order_notes?: string | null;
   created_at: string;
   items: CustomerOrderItem[];
 }
