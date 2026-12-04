@@ -40,6 +40,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/admin/reviews', label: 'Reviews', icon: Star },
     { to: '/admin/bulk', label: 'Bulk Price Editor', icon: TableProperties },
     { to: '/admin/carts', label: 'Abandoned Carts', icon: ShoppingCart },
+    { to: '/admin/loyalty', label: 'Loyalty Points', icon: Sparkles },
     { to: '/admin/settings', label: 'Settings', icon: Settings },
   ];
 

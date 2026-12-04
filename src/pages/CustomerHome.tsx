@@ -19,6 +19,7 @@ import { TrustStrip } from '../components/TrustStrip';
 import { BestsellersSection } from '../components/BestsellersSection';
 import { RecentlyViewed } from '../components/RecentlyViewed';
 import { MobileBottomBar } from '../components/MobileBottomBar';
+import { FestivalCollections } from '../components/FestivalCollections';
 import { fetchProducts, type BackendStatus } from '../services/productService';
 import { useCart } from '../context/CartContext';
 import type { Product } from '../types';
@@ -179,6 +180,9 @@ export function CustomerHome() {
               onSelectFilter={handleSelectThemeFilter}
               onClearSearch={handleClearSearch}
             />
+
+            {/* Festival collections (Diwali / Rakhi / Christmas / New Year) */}
+            <FestivalCollections />
           </>
         )}
 

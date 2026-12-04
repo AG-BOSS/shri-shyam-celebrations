@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { fetchInstagramUrl } from '../services/siteSettingsService';
 import { InstallAppButton } from './InstallAppButton';
+import { FESTIVALS } from '../data/festivals';
 
 interface FooterProps {
   onSelectCategoryFilter?: (category: string) => void;
@@ -86,6 +87,13 @@ export const Footer: React.FC<FooterProps> = ({ onSelectCategoryFilter }) => {
               <li><a href="#categories" className="hover:text-[#C99A3E] transition-colors">Departments</a></li>
               <li><a href="#themes" className="hover:text-[#C99A3E] transition-colors">Party Themes</a></li>
               <li><a href="#location" className="hover:text-[#C99A3E] transition-colors">Store Location</a></li>
+              {FESTIVALS.map((festival) => (
+                <li key={festival.slug}>
+                  <Link to={`/festival/${festival.slug}`} className="hover:text-[#C99A3E] transition-colors">
+                    {festival.name} Collection
+                  </Link>
+                </li>
+              ))}
               <li><Link to="/privacy" className="hover:text-[#C99A3E] transition-colors">Privacy Policy</Link></li>
               <li><Link to="/terms" className="hover:text-[#C99A3E] transition-colors">Terms &amp; Conditions</Link></li>
               <li><Link to="/refund" className="hover:text-[#C99A3E] transition-colors">Refund &amp; Cancellation</Link></li>

@@ -13,6 +13,7 @@ import { NotFound } from './pages/NotFound';
 import { PolicyPage } from './pages/PolicyPage';
 import { ResetPassword } from './pages/ResetPassword';
 import { ProductDetail } from './pages/ProductDetail';
+import { FestivalPage } from './pages/FestivalPage';
 
 // Code-split admin components to keep the customer-facing bundle fast & lightweight
 const AdminLogin = lazy(() =>
@@ -48,6 +49,9 @@ const AdminBulkEditor = lazy(() =>
 const AdminCarts = lazy(() =>
   import('./pages/admin/AdminCarts').then((m) => ({ default: m.AdminCarts }))
 );
+const AdminLoyalty = lazy(() =>
+  import('./pages/admin/AdminLoyalty').then((m) => ({ default: m.AdminLoyalty }))
+);
 
 const AdminLoadingFallback = () => (
   <div className="min-h-screen bg-[#071A36] text-white flex flex-col items-center justify-center p-4">
@@ -73,6 +77,7 @@ export function App() {
             <Route path="/account" element={<Account />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/product/:id" element={<ProductDetail />} />
+            <Route path="/festival/:slug" element={<FestivalPage />} />
             <Route path="/privacy" element={<PolicyPage variant="privacy" />} />
             <Route path="/terms" element={<PolicyPage variant="terms" />} />
             <Route path="/refund" element={<PolicyPage variant="refund" />} />
@@ -145,6 +150,14 @@ export function App() {
                 element={
                   <Suspense fallback={<AdminLoadingFallback />}>
                     <AdminBulkEditor />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="loyalty"
+                element={
+                  <Suspense fallback={<AdminLoadingFallback />}>
+                    <AdminLoyalty />
                   </Suspense>
                 }
               />

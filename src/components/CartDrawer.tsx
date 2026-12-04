@@ -19,13 +19,21 @@ import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import {
-  saveCustomerOrder,
+  saveCustomerOrderWithId,
   createUpiPaymentOrder,
   markOrderPaidUnverified
 } from '../services/customerService';
+import {
+  fetchLoyaltyAccount,
+  fetchLoyaltySettings,
+  fetchReferralEligibility,
+  redeemPointsForOrder,
+  DEFAULT_LOYALTY_SETTINGS,
+  type ReferralEligibility
+} from '../services/loyaltyService';
 import type { CheckoutDetails } from '../services/customerService';
 import { Link } from 'react-router-dom';
-import type { CartItem, Coupon, DeliverySettings } from '../types';
+import type { CartItem, Coupon, DeliverySettings, LoyaltySettings } from '../types';
 import { validateCoupon, computeDiscount } from '../services/couponService';
 import { fetchDeliverySettings, computeDeliveryCharge } from '../services/siteSettingsService';
 import { fetchDefaultAddress } from '../services/addressService';
@@ -131,6 +139,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     deliveryCharge: 0,
     freeDeliveryAbove: 0
   });
+  // Loyalty points + first-order referral discount (fail soft pre-migration).
+  const [loyaltySettings, setLoyaltySettings] = useState<LoyaltySettings>(
+    DEFAULT_LOYALTY_SETTINGS
+  );
+  const [pointsBalance, setPointsBalance] = useState(0);
+  const [referral, setReferral] = useState<ReferralEligibility>({
+    eligible: false,
+    referralCode: null
+  });
+  const [pointsInput, setPointsInput] = useState('');
+  const [appliedPoints, setAppliedPoints] = useState(0);
+  const [pointsMsg, setPointsMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Prefill from the saved customer profile (or sign-up details) without
   // overwriting anything the customer has already typed.
@@ -159,6 +179,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     });
     return () => { cancelled = true; };
   }, []);
+
+  // Loyalty settings, points balance and referral eligibility.
+  useEffect(() => {
+    let cancelled = false;
+    fetchLoyaltySettings().then(({ settings }) => {
+      if (!cancelled) setLoyaltySettings(settings);
+    });
+    if (user) {
+      fetchLoyaltyAccount(user.id).then((account) => {
+        if (!cancelled) setPointsBalance(account.balance);
+      });
+      fetchReferralEligibility(user.id).then((result) => {
+        if (!cancelled) setReferral(result);
+      });
+    } else {
+      setPointsBalance(0);
+      setReferral({ eligible: false, referralCode: null });
+      setAppliedPoints(0);
+    }
+    return () => { cancelled = true; };
+  }, [user, isOpen]);
 
   // Prefill checkout from the customer's default saved address (empty fields only).
   useEffect(() => {
@@ -215,12 +256,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     appliedCoupon !== null && knownSubtotal >= (appliedCoupon.min_order || 0);
   const discountAmount =
     appliedCoupon && couponMeetsMinimum ? computeDiscount(appliedCoupon, knownSubtotal) : 0;
+  // First-order referral discount (referred customers only, priced items).
+  const referralDiscount =
+    referral.eligible && loyaltySettings.refereeDiscountPercent > 0
+      ? Math.min(
+          Math.round((knownSubtotal * loyaltySettings.refereeDiscountPercent) / 100),
+          Math.max(0, knownSubtotal - discountAmount)
+        )
+      : 0;
   const deliveryChargeAmount = computeDeliveryCharge(
     deliverySettings,
     fulfilmentType,
-    Math.max(0, knownSubtotal - discountAmount)
+    Math.max(0, knownSubtotal - discountAmount - referralDiscount)
   );
-  const payableTotal = Math.max(0, knownSubtotal - discountAmount + deliveryChargeAmount);
+  // Order rows are stored with this pre-points total; redeem_points_for_order
+  // then deducts the points and reduces the stored total server-side.
+  const prePointsTotal = Math.max(
+    0,
+    knownSubtotal - discountAmount - referralDiscount + deliveryChargeAmount
+  );
+  const maxRedeemablePoints =
+    loyaltySettings.pointValueRupees > 0
+      ? Math.min(pointsBalance, Math.floor(prePointsTotal / loyaltySettings.pointValueRupees))
+      : 0;
+  const pointsToRedeem = Math.min(appliedPoints, maxRedeemablePoints);
+  const pointsDiscount =
+    Math.round(pointsToRedeem * loyaltySettings.pointValueRupees * 100) / 100;
+  const payableTotal = Math.max(0, prePointsTotal - pointsDiscount);
 
   const handleApplyCoupon = async () => {
     if (couponBusy) return;
@@ -238,6 +300,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setAppliedCoupon(null);
       setCouponMsg({ ok: false, text: result.error ?? 'This coupon code is not valid.' });
     }
+  };
+
+  const handleApplyPoints = () => {
+    const requested = Math.floor(Number(pointsInput));
+    if (!Number.isFinite(requested) || requested <= 0) {
+      setPointsMsg({ ok: false, text: 'Enter how many points to use.' });
+      return;
+    }
+    const applied = Math.min(requested, maxRedeemablePoints);
+    if (applied <= 0) {
+      setPointsMsg({ ok: false, text: 'No points can be used on this order yet.' });
+      return;
+    }
+    setAppliedPoints(applied);
+    setPointsInput(String(applied));
+    setPointsMsg({
+      ok: true,
+      text: `${applied} points applied — you save ₹${(
+        Math.round(applied * loyaltySettings.pointValueRupees * 100) / 100
+      ).toLocaleString('en-IN')}. Points are deducted when the order is placed.`
+    });
+  };
+
+  const handleRemovePoints = () => {
+    setAppliedPoints(0);
+    setPointsInput('');
+    setPointsMsg(null);
   };
 
   const handleRemoveCoupon = () => {
@@ -295,6 +384,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         ? { couponCode: appliedCoupon.code, discountAmount }
         : {}),
       ...(deliveryChargeAmount > 0 ? { deliveryCharge: deliveryChargeAmount } : {}),
+      ...(referralDiscount > 0 && referral.referralCode
+        ? { referralCodeUsed: referral.referralCode, referralDiscount }
+        : {}),
       marketingConsent
     };
   };
@@ -348,6 +440,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     if (appliedCoupon && discountAmount > 0) {
       summaryBlock += `\n*Coupon ${appliedCoupon.code}:* -₹${discountAmount.toLocaleString('en-IN')}`;
     }
+    if (referralDiscount > 0) {
+      summaryBlock += `\n*Referral discount (${loyaltySettings.refereeDiscountPercent}% first order${referral.referralCode ? `, code ${referral.referralCode}` : ''}):* -₹${referralDiscount.toLocaleString('en-IN')}`;
+    }
+    if (pointsToRedeem > 0 && pointsDiscount > 0) {
+      summaryBlock += `\n*Loyalty points (${pointsToRedeem} points):* -₹${pointsDiscount.toLocaleString('en-IN')}`;
+    }
     if (checkout.fulfilmentType === 'delivery') {
       summaryBlock += deliveryChargeAmount > 0
         ? `\n*Delivery Charge:* ₹${deliveryChargeAmount.toLocaleString('en-IN')}`
@@ -393,14 +491,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       if (marketingConsent && !profile?.marketing_consent) {
         void updateProfile({ marketing_consent: true });
       }
-      void saveCustomerOrder(
+      void saveCustomerOrderWithId(
         user.id,
         items,
-        pricedItems.length > 0 ? payableTotal : null,
+        pricedItems.length > 0 ? prePointsTotal : null,
         checkout
-      ).then(
-        (saved) => setOrderSavedNotice(saved)
-      );
+      ).then(async (orderId) => {
+        setOrderSavedNotice(orderId !== null);
+        if (orderId && pointsToRedeem > 0) {
+          const redeemed = await redeemPointsForOrder(orderId, pointsToRedeem);
+          if (redeemed.success) {
+            setPointsBalance((prev) => Math.max(0, prev - pointsToRedeem));
+            handleRemovePoints();
+          } else {
+            setPointsMsg({
+              ok: false,
+              text: `Your enquiry was sent, but points could not be deducted (${redeemed.error ?? 'please tell the shop on WhatsApp'}).`
+            });
+          }
+        }
+      });
     }
 
     // Show persistent post-enquiry feedback without wiping the cart
@@ -441,16 +551,32 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     if (marketingConsent && !profile?.marketing_consent) {
       void updateProfile({ marketing_consent: true });
     }
-    const orderId = await createUpiPaymentOrder(user.id, items, payableTotal, checkout);
-    setPaymentBusy(false);
+    const orderId = await createUpiPaymentOrder(user.id, items, prePointsTotal, checkout);
     if (!orderId) {
+      setPaymentBusy(false);
       setPaymentError(
         'Could not create your order just now. Please try again, or enquire on WhatsApp.'
       );
       return;
     }
+    // Deduct points server-side before payment; the RPC reduces the stored
+    // order total. If it fails, the customer pays the pre-points total.
+    let amountToPay = prePointsTotal;
+    if (pointsToRedeem > 0) {
+      const redeemed = await redeemPointsForOrder(orderId, pointsToRedeem);
+      if (redeemed.success) {
+        amountToPay = redeemed.new_total ?? payableTotal;
+        setPointsBalance((prev) => Math.max(0, prev - pointsToRedeem));
+        handleRemovePoints();
+      } else {
+        setPaymentError(
+          `Points could not be applied (${redeemed.error ?? 'unknown error'}), so the total below is without points discount.`
+        );
+      }
+    }
+    setPaymentBusy(false);
     setPaymentOrderId(orderId);
-    setPaymentAmount(payableTotal);
+    setPaymentAmount(amountToPay);
     setPaymentMethod('upi');
     setUtr('');
     setPaymentSheetOpen(true);
@@ -803,6 +929,61 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <div className="flex items-center justify-between text-xs text-emerald-300">
                     <span>Coupon discount:</span>
                     <span className="font-bold">−₹{discountAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {referralDiscount > 0 && (
+                  <div className="flex items-center justify-between text-xs text-emerald-300">
+                    <span>
+                      Referral discount ({loyaltySettings.refereeDiscountPercent}% first order):
+                    </span>
+                    <span className="font-bold">−₹{referralDiscount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {user && pointsBalance > 0 && pricedItems.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] text-gray-300">
+                      You have <span className="font-bold text-[#C99A3E]">{pointsBalance} loyalty points</span>{' '}
+                      (1 point = ₹{loyaltySettings.pointValueRupees}). Use up to{' '}
+                      {maxRedeemablePoints} on this order.
+                    </p>
+                    {pointsToRedeem > 0 ? (
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-emerald-300">
+                          {pointsToRedeem} points applied — saving ₹{pointsDiscount.toLocaleString('en-IN')}
+                        </span>
+                        <button type="button" onClick={handleRemovePoints}
+                          className="text-gray-300 hover:text-white font-semibold underline shrink-0">
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex gap-2">
+                        <input
+                          value={pointsInput}
+                          onChange={(e) => setPointsInput(e.target.value.replace(/[^0-9]/g, ''))}
+                          placeholder="Points to use"
+                          aria-label="Loyalty points to use"
+                          inputMode="numeric"
+                          className="flex-1 min-w-0 bg-[#0B2545] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E]"
+                        />
+                        <button type="button"
+                          onClick={() => setPointsInput(String(maxRedeemablePoints))}
+                          disabled={maxRedeemablePoints <= 0}
+                          className="shrink-0 bg-[#0B2545] border border-[#C99A3E]/50 disabled:opacity-50 text-[#C99A3E] font-bold text-xs px-3 py-2.5 rounded-xl transition-colors">
+                          Use max
+                        </button>
+                        <button type="button" onClick={handleApplyPoints}
+                          disabled={!pointsInput.trim() || maxRedeemablePoints <= 0}
+                          className="shrink-0 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] font-bold text-xs px-4 py-2.5 rounded-xl transition-colors">
+                          Apply
+                        </button>
+                      </div>
+                    )}
+                    {pointsMsg && (
+                      <p role="status" className={`text-[11px] ${pointsMsg.ok ? 'text-emerald-300' : 'text-red-300'}`}>
+                        {pointsMsg.text}
+                      </p>
+                    )}
                   </div>
                 )}
                 {fulfilmentType === 'delivery' && (

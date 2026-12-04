@@ -151,6 +151,10 @@ export interface Database {
           phone: string | null
           address: string | null
           marketing_consent: boolean
+          referral_code: string | null
+          referred_by: string | null
+          referred_code: string | null
+          loyalty_points: number
           created_at: string
           updated_at: string
         }
@@ -160,6 +164,10 @@ export interface Database {
           phone?: string | null
           address?: string | null
           marketing_consent?: boolean
+          referral_code?: string | null
+          referred_by?: string | null
+          referred_code?: string | null
+          loyalty_points?: number
           created_at?: string
           updated_at?: string
         }
@@ -169,6 +177,10 @@ export interface Database {
           phone?: string | null
           address?: string | null
           marketing_consent?: boolean
+          referral_code?: string | null
+          referred_by?: string | null
+          referred_code?: string | null
+          loyalty_points?: number
           created_at?: string
           updated_at?: string
         }
@@ -220,6 +232,10 @@ export interface Database {
           discount_amount: number | null
           delivery_charge: number | null
           marketing_consent: boolean | null
+          points_redeemed: number
+          points_discount: number
+          referral_discount: number | null
+          referral_code_used: string | null
           created_at: string
           updated_at: string
         }
@@ -241,6 +257,10 @@ export interface Database {
           discount_amount?: number | null
           delivery_charge?: number | null
           marketing_consent?: boolean | null
+          points_redeemed?: number
+          points_discount?: number
+          referral_discount?: number | null
+          referral_code_used?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -262,6 +282,10 @@ export interface Database {
           discount_amount?: number | null
           delivery_charge?: number | null
           marketing_consent?: boolean | null
+          points_redeemed?: number
+          points_discount?: number
+          referral_discount?: number | null
+          referral_code_used?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -423,6 +447,36 @@ export interface Database {
         }
         Relationships: []
       }
+      loyalty_transactions: {
+        Row: {
+          id: string
+          user_id: string
+          order_id: string | null
+          points: number
+          reason: string
+          note: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          order_id?: string | null
+          points: number
+          reason: string
+          note?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          order_id?: string | null
+          points?: number
+          reason?: string
+          note?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -435,6 +489,30 @@ export interface Database {
       mark_order_paid_unverified: {
         Args: { p_order_id: string; p_utr: string; p_method: string }
         Returns: boolean
+      }
+      ensure_referral_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string | null
+      }
+      claim_referral: {
+        Args: { p_code: string }
+        Returns: string
+      }
+      redeem_points_for_order: {
+        Args: { p_order_id: string; p_points: number }
+        Returns: Json
+      }
+      award_loyalty_for_order: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      refund_points_for_order: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      adjust_loyalty_points: {
+        Args: { p_user_id: string; p_points: number; p_reason: string }
+        Returns: Json
       }
     }
     Enums: {

@@ -35,4 +35,24 @@
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
+  <url>
+    <loc>https://shri-shyam-celebrations-g2jm.vercel.app/festival/diwali</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://shri-shyam-celebrations-g2jm.vercel.app/festival/rakhi</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://shri-shyam-celebrations-g2jm.vercel.app/festival/christmas</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://shri-shyam-celebrations-g2jm.vercel.app/festival/new-year</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
 </urlset>

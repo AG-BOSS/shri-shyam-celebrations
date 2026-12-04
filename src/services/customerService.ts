@@ -31,6 +31,11 @@ export interface CheckoutDetails {
   discountAmount?: number;
   deliveryCharge?: number;
   marketingConsent?: boolean;
+  // Loyalty/referral snapshot: first-order referral discount. Points are
+  // NOT snapshotted here — redeem_points_for_order sets them server-side
+  // after insert and reduces total_known_value by the points discount.
+  referralCodeUsed?: string;
+  referralDiscount?: number;
 }
 
 function checkoutToColumns(checkout: CheckoutDetails) {
@@ -43,6 +48,13 @@ function checkoutToColumns(checkout: CheckoutDetails) {
       checkout.fulfilmentType === 'delivery' ? clean(checkout.deliveryAddress) : null,
     needed_date: clean(checkout.neededDate),
     order_notes: clean(checkout.orderNotes)
+  };
+}
+
+function loyaltyToColumns(checkout: CheckoutDetails) {
+  return {
+    referral_code_used: checkout.referralCodeUsed?.trim() || null,
+    referral_discount: checkout.referralDiscount ?? null
   };
 }
 
@@ -201,15 +213,22 @@ async function insertCustomerOrder(
     const base = { user_id: userId, status, total_known_value: totalKnownValue };
     const checkoutColumns = checkout ? checkoutToColumns(checkout) : null;
     const topBundleColumns = checkout ? topBundleToColumns(checkout) : null;
+    const loyaltyColumns = checkout ? loyaltyToColumns(checkout) : null;
     // Degrade gracefully if a migration has not been run yet: try the full
-    // row first, then progressively drop the top-bundle columns, checkout
-    // columns and payment columns, so the order itself is still recorded.
-    const groups = [paymentFields ?? {}, checkoutColumns ?? {}, topBundleColumns ?? {}];
+    // row first, then progressively drop the loyalty columns, top-bundle
+    // columns, checkout columns and payment columns, so the order itself
+    // is still recorded.
+    const groups = [
+      paymentFields ?? {},
+      checkoutColumns ?? {},
+      topBundleColumns ?? {},
+      loyaltyColumns ?? {}
+    ];
     const attempts: CustomerOrderInsert[] = [];
-    for (let mask = 0b111; mask >= 0; mask--) {
+    for (let mask = 0b1111; mask >= 0; mask--) {
       const payload: Record<string, unknown> = { ...base };
       groups.forEach((group, i) => {
-        if (mask & (1 << (2 - i))) Object.assign(payload, group);
+        if (mask & (1 << (3 - i))) Object.assign(payload, group);
       });
       attempts.push(payload as CustomerOrderInsert);
     }
@@ -267,6 +286,16 @@ async function insertCustomerOrder(
   }
 }
 
+/** Saves a WhatsApp enquiry as an order; returns the order id (for points redemption). */
+export async function saveCustomerOrderWithId(
+  userId: string,
+  items: CartItem[],
+  totalKnownValue: number | null,
+  checkout?: CheckoutDetails
+): Promise<string | null> {
+  return insertCustomerOrder(userId, items, totalKnownValue, 'enquiry', undefined, checkout);
+}
+
 /** Saves a WhatsApp enquiry as an order so it appears in the customer's history. */
 export async function saveCustomerOrder(
   userId: string,
@@ -274,10 +303,7 @@ export async function saveCustomerOrder(
   totalKnownValue: number | null,
   checkout?: CheckoutDetails
 ): Promise<boolean> {
-  return (
-    (await insertCustomerOrder(userId, items, totalKnownValue, 'enquiry', undefined, checkout)) !==
-    null
-  );
+  return (await saveCustomerOrderWithId(userId, items, totalKnownValue, checkout)) !== null;
 }
 
 /**
@@ -375,6 +401,10 @@ export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder
     discount_amount: order.discount_amount ?? null,
     delivery_charge: order.delivery_charge ?? null,
     marketing_consent: order.marketing_consent ?? null,
+    points_redeemed: order.points_redeemed ?? null,
+    points_discount: order.points_discount ?? null,
+    referral_discount: order.referral_discount ?? null,
+    referral_code_used: order.referral_code_used ?? null,
     created_at: order.created_at,
     items: (orderItems ?? []).filter((i) => i.order_id === order.id)
   }));

@@ -31,7 +31,7 @@ coding — it is SQL pasting, dashboard settings, and catalogue cleanup.
       needed date, notes), the `mark_order_paid_unverified` function that
       makes the customer's "I have paid" button work, admin read/update
       policies for the Orders page, and admin-only image-upload policies.
-   4. `supabase/migrations/20261204030000_top_bundle.sql` ← **new, required**
+   4. `supabase/migrations/20261204030000_top_bundle.sql` ← **required**
       One combined migration for the top bundle + competitive features:
       `site_settings` (offers banner, delivery charge, free-delivery limit,
       Instagram link), `product_reviews`, `coupons`, `customer_addresses`,
@@ -181,3 +181,41 @@ After running migration `20261204030000_top_bundle.sql`, set these in
   checkout, related products, recently viewed, bestsellers, search
   suggestions, Hindi/English toggle, and an installable app (PWA) —
   "Install App" appears in the navbar/footer when the browser supports it.
+
+
+## 7. Loyalty points, referral & festival pages
+
+After running migration `20261204040000_loyalty_referral.sql`:
+
+- [ ] **Check the rates in Admin → Settings → Loyalty points & referral.**
+      Defaults seeded by the migration: **1 point per ₹100** on confirmed
+      orders, **1 point = ₹1** off in the cart, **50 bonus points** to both
+      sides on a referred friend's first confirmed order, and **5% off**
+      the friend's first order. Change them there anytime; new rates apply
+      to new orders/awards.
+- **How earning works:** in **Admin → Orders**, set an order to
+  **Confirmed** or **Delivered** — points are awarded automatically (once
+  per order, even if you change the status again). If that customer was
+  referred and it is their first confirmed order, both they and their
+  friend get the bonus points.
+- **How spending works:** logged-in customers with a balance see
+  "Use points" in the cart. Points are deducted when the order is placed.
+  If you **cancel** the order in Admin → Orders, redeemed points are
+  returned automatically.
+- **Referral links:** each customer finds their code + invite link in
+  **Account → Loyalty points & referral** (copy link or share on
+  WhatsApp). The friend's 5% first-order discount shows in their cart and
+  on the order in Admin → Orders.
+- **Admin → Loyalty Points:** all customer balances, recent points
+  activity, and manual add/remove points with a reason (the customer sees
+  the reason in their history).
+- Note: order totals/discounts are still confirmed by you manually (same
+  as coupons/UPI). What the database enforces: points only come from your
+  admin actions, redemption cannot exceed the customer's balance or the
+  order total, and referral bonus is paid once per referred friend.
+- **Festival pages** need no setup: `/festival/diwali`, `/festival/rakhi`,
+  `/festival/christmas`, `/festival/new-year` automatically show matching
+  products from your catalogue (by name/category keywords), linked from
+  the home page and footer and listed in the sitemap for Google. To show
+  more products on a festival page, include words like "Diwali", "Rakhi",
+  "Christmas" or "New Year" in the product name/description in admin.

@@ -21,6 +21,7 @@ import { fetchCustomerOrders } from '../services/customerService';
 import { fetchProducts } from '../services/productService';
 import { CartDrawer } from '../components/CartDrawer';
 import { SavedAddresses } from '../components/SavedAddresses';
+import { LoyaltyPanel } from '../components/LoyaltyPanel';
 import type { CustomerOrder, CustomerOrderItem, Product } from '../types';
 
 const inputClass =
@@ -469,6 +470,17 @@ export const Account: React.FC = () => {
                       </span>
                     </p>
                   )}
+                  {((order.points_redeemed ?? 0) > 0 || order.referral_code_used) && (
+                    <p className="mt-1.5 text-[11px] text-gray-400">
+                      {(order.points_redeemed ?? 0) > 0
+                        ? `${order.points_redeemed} points redeemed${order.points_discount ? ` (−₹${order.points_discount.toLocaleString('en-IN')})` : ''}`
+                        : ''}
+                      {(order.points_redeemed ?? 0) > 0 && order.referral_code_used ? ' • ' : ''}
+                      {order.referral_code_used
+                        ? `Referral ${order.referral_code_used}${order.referral_discount ? ` (−₹${order.referral_discount.toLocaleString('en-IN')})` : ''}`
+                        : ''}
+                    </p>
+                  )}
                   {(order.coupon_code || order.delivery_charge) && (
                     <p className="mt-1.5 text-[11px] text-gray-400">
                       {order.coupon_code ? `Coupon ${order.coupon_code}${order.discount_amount ? ` (−₹${order.discount_amount.toLocaleString('en-IN')})` : ''}` : ''}
@@ -501,6 +513,8 @@ export const Account: React.FC = () => {
             </ul>
           )}
         </section>
+
+        <LoyaltyPanel userId={user.id} />
 
         <SavedAddresses userId={user.id} />
 

@@ -1,8 +1,14 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { fetchCustomerProfile, upsertCustomerProfile } from '../services/customerService';
 import type { CustomerProfile } from '../types';
+import { claimReferral } from '../services/loyaltyService';
+import {
+  captureReferralFromUrl,
+  clearStoredReferralCode,
+  getStoredReferralCode
+} from '../lib/referral';
 
 interface AuthResult {
   success: boolean;
@@ -51,16 +57,41 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(configured);
 
+  const claimAttemptedRef = useRef<string | null>(null);
+
   const loadProfile = useCallback(async (currentUser: User | null) => {
     if (!currentUser) {
       setProfile(null);
       return;
     }
     // Fail soft: profile row may not exist yet if the migration has not run.
-    setProfile(await fetchCustomerProfile(currentUser.id));
+    let loaded = await fetchCustomerProfile(currentUser.id);
+    // Referral: a ?ref=CODE visit (stored) or the code saved in sign-up
+    // metadata is claimed once the customer is signed in. The server
+    // refuses if they were already referred or already have orders.
+    const metadataRef =
+      typeof currentUser.user_metadata?.referral_code === 'string'
+        ? currentUser.user_metadata.referral_code
+        : null;
+    const pendingRef = getStoredReferralCode() || metadataRef;
+    if (pendingRef && !loaded?.referred_by) {
+      const attemptKey = `${currentUser.id}:${pendingRef.toUpperCase()}`;
+      if (claimAttemptedRef.current !== attemptKey) {
+        claimAttemptedRef.current = attemptKey;
+        const status = await claimReferral(pendingRef);
+        if (status !== 'error') {
+          clearStoredReferralCode();
+          if (status === 'claimed') {
+            loaded = (await fetchCustomerProfile(currentUser.id)) ?? loaded;
+          }
+        }
+      }
+    }
+    setProfile(loaded);
   }, []);
 
   useEffect(() => {
+    captureReferralFromUrl();
     if (!configured) {
       setLoading(false);
       return;
@@ -98,7 +129,16 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       email: email.trim().toLowerCase(),
       password,
       options: {
-        data: { name: name.trim(), phone: phone.trim(), marketing_consent: Boolean(marketingConsent) },
+        data: {
+          name: name.trim(),
+          phone: phone.trim(),
+          marketing_consent: Boolean(marketingConsent),
+          // Kept in metadata so the referral still claims after email
+          // confirmation, when there is no session at sign-up time.
+          ...(getStoredReferralCode()
+            ? { referral_code: getStoredReferralCode() }
+            : {})
+        },
         emailRedirectTo: `${window.location.origin}/account`
       }
     });
@@ -116,6 +156,16 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         marketing_consent: Boolean(marketingConsent)
       });
       if (saved) setProfile(saved);
+      const pendingRef = getStoredReferralCode();
+      if (pendingRef && !saved?.referred_by) {
+        const status = await claimReferral(pendingRef);
+        if (status !== 'error') {
+          clearStoredReferralCode();
+          if (status === 'claimed') {
+            setProfile((await fetchCustomerProfile(data.user.id)) ?? saved);
+          }
+        }
+      }
     }
     return { success: true };
   };

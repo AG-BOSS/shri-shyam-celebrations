@@ -25,6 +25,10 @@ import {
   type OrderStatus,
   type PaymentStatus
 } from '../../services/adminOrderService';
+import {
+  awardLoyaltyForOrder,
+  refundPointsForOrder
+} from '../../services/loyaltyService';
 
 const STATUS_OPTIONS: Array<{ value: OrderStatus; label: string }> = [
   { value: 'enquiry', label: 'Enquiry' },
@@ -366,6 +370,7 @@ export const AdminOrders: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -416,13 +421,48 @@ export const AdminOrders: React.FC = () => {
     if (status === order.status) return;
     setUpdatingId(order.id);
     setActionError(null);
+    setActionNotice(null);
     const result = await updateOrderStatus(order.id, status);
-    setUpdatingId(null);
-    if (result.success) {
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)));
-    } else {
+    if (!result.success) {
+      setUpdatingId(null);
       setActionError(result.error ?? 'Could not update the order status.');
+      return;
     }
+    setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)));
+    // Loyalty: award earn points (+ one-time referral bonus) on
+    // confirmed/delivered; return redeemed points on cancellation. Both
+    // RPCs are idempotent, so re-saving the same status never double-pays.
+    if (status === 'confirmed' || status === 'delivered') {
+      const awarded = await awardLoyaltyForOrder(order.id);
+      if (awarded.success) {
+        const parts: string[] = [];
+        if ((awarded.points_awarded ?? 0) > 0) {
+          parts.push(`${awarded.points_awarded} loyalty points awarded`);
+        }
+        if (awarded.referral_bonus_awarded) {
+          parts.push(
+            `referral bonus of ${awarded.referral_bonus_points ?? 0} points given to both customers`
+          );
+        }
+        if (parts.length > 0) setActionNotice(`Order ${status}: ${parts.join('; ')}.`);
+      } else {
+        setActionError(
+          `Order marked ${status}, but loyalty points were not awarded: ${awarded.error ?? 'unknown error'}`
+        );
+      }
+    } else if (status === 'cancelled' && (order.points_redeemed ?? 0) > 0) {
+      const refunded = await refundPointsForOrder(order.id);
+      if (refunded.success && (refunded.points_refunded ?? 0) > 0) {
+        setActionNotice(
+          `Order cancelled: ${refunded.points_refunded} redeemed points returned to the customer.`
+        );
+      } else if (!refunded.success) {
+        setActionError(
+          `Order cancelled, but points were not returned: ${refunded.error ?? 'unknown error'}`
+        );
+      }
+    }
+    setUpdatingId(null);
   };
 
   const handlePaymentChange = async (order: AdminOrder, paymentStatus: PaymentStatus) => {
@@ -503,6 +543,11 @@ export const AdminOrders: React.FC = () => {
       {actionError && (
         <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {actionError}
+        </div>
+      )}
+      {actionNotice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          {actionNotice}
         </div>
       )}
 
@@ -739,6 +784,25 @@ export const AdminOrders: React.FC = () => {
                           {formatMoney(order.total_known_value)}
                         </span>
                       </p>
+                      {((order.points_redeemed ?? 0) > 0 ||
+                        order.referral_code_used ||
+                        order.coupon_code) && (
+                        <p className="text-right text-[11px] text-white/50">
+                          {order.coupon_code
+                            ? `Coupon ${order.coupon_code}${order.discount_amount ? ` (−${formatMoney(order.discount_amount)})` : ''}`
+                            : ''}
+                          {order.coupon_code && (order.referral_code_used || (order.points_redeemed ?? 0) > 0)
+                            ? ' • '
+                            : ''}
+                          {order.referral_code_used
+                            ? `Referral ${order.referral_code_used}${order.referral_discount ? ` (−${formatMoney(order.referral_discount)})` : ''}`
+                            : ''}
+                          {order.referral_code_used && (order.points_redeemed ?? 0) > 0 ? ' • ' : ''}
+                          {(order.points_redeemed ?? 0) > 0
+                            ? `${order.points_redeemed} points redeemed${order.points_discount ? ` (−${formatMoney(order.points_discount)})` : ''}`
+                            : ''}
+                        </p>
+                      )}
                     </div>
 
                     {/* Status action */}

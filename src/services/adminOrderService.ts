@@ -111,6 +111,10 @@ export async function fetchAdminOrders(): Promise<AdminOrdersResult> {
           discount_amount: order.discount_amount ?? null,
           delivery_charge: order.delivery_charge ?? null,
           marketing_consent: order.marketing_consent ?? null,
+          points_redeemed: order.points_redeemed ?? null,
+          points_discount: order.points_discount ?? null,
+          referral_discount: order.referral_discount ?? null,
+          referral_code_used: order.referral_code_used ?? null,
           created_at: order.created_at,
           items: (orderItems ?? []).filter((i) => i.order_id === order.id),
           profile: profile

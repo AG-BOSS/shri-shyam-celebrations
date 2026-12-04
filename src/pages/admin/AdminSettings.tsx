@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Camera, Loader2, Megaphone, Pencil, Plus, Settings, TicketPercent, Trash2, Truck, X } from 'lucide-react';
+import { Check, Camera, Loader2, Megaphone, Pencil, Plus, Settings, Sparkles, TicketPercent, Trash2, Truck, X } from 'lucide-react';
 import {
   fetchOfferBanner,
   saveOfferBanner,
@@ -17,6 +17,11 @@ import {
   type CouponInput
 } from '../../services/couponService';
 import type { Coupon } from '../../types';
+import {
+  fetchLoyaltySettings,
+  saveLoyaltySettings,
+  DEFAULT_LOYALTY_SETTINGS
+} from '../../services/loyaltyService';
 
 const inputClass =
   'w-full bg-[#051329] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-[#C99A3E] focus:ring-1 focus:ring-[#C99A3E]';
@@ -69,6 +74,57 @@ export const AdminSettings: React.FC = () => {
   const [couponForm, setCouponForm] = useState({
     code: '', type: 'percent' as 'percent' | 'flat', value: '', minOrder: '', active: true, expiresAt: ''
   });
+
+  // Loyalty + referral rates
+  const [loyaltyForm, setLoyaltyForm] = useState({
+    pointsPer100Rupees: String(DEFAULT_LOYALTY_SETTINGS.pointsPer100Rupees),
+    pointValueRupees: String(DEFAULT_LOYALTY_SETTINGS.pointValueRupees),
+    referralBonusPoints: String(DEFAULT_LOYALTY_SETTINGS.referralBonusPoints),
+    refereeDiscountPercent: String(DEFAULT_LOYALTY_SETTINGS.refereeDiscountPercent)
+  });
+  const [loyaltyMsg, setLoyaltyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loyaltySaving, setLoyaltySaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchLoyaltySettings().then(({ settings }) => {
+      if (cancelled) return;
+      setLoyaltyForm({
+        pointsPer100Rupees: String(settings.pointsPer100Rupees),
+        pointValueRupees: String(settings.pointValueRupees),
+        referralBonusPoints: String(settings.referralBonusPoints),
+        refereeDiscountPercent: String(settings.refereeDiscountPercent)
+      });
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleSaveLoyalty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const values = {
+      pointsPer100Rupees: Number(loyaltyForm.pointsPer100Rupees),
+      pointValueRupees: Number(loyaltyForm.pointValueRupees),
+      referralBonusPoints: Number(loyaltyForm.referralBonusPoints),
+      refereeDiscountPercent: Number(loyaltyForm.refereeDiscountPercent)
+    };
+    if (Object.values(values).some((v) => !Number.isFinite(v) || v < 0)) {
+      setLoyaltyMsg({ ok: false, text: 'All loyalty values must be numbers of 0 or more.' });
+      return;
+    }
+    if (values.refereeDiscountPercent > 100) {
+      setLoyaltyMsg({ ok: false, text: 'Referral discount cannot be above 100%.' });
+      return;
+    }
+    setLoyaltySaving(true); setLoyaltyMsg(null);
+    const result = await saveLoyaltySettings(values);
+    setLoyaltySaving(false);
+    if (result.success) {
+      setLoyaltyMsg({ ok: true, text: 'Saved loyalty and referral rates.' });
+    } else {
+      if (result.tableMissing) setTableMissing(true);
+      setLoyaltyMsg({ ok: false, text: result.error ?? 'Could not save loyalty rates.' });
+    }
+  };
 
   const loadCoupons = async () => {
     const result = await fetchCouponsAdmin();
@@ -196,7 +252,7 @@ export const AdminSettings: React.FC = () => {
           <Settings className="w-6 h-6 text-[#C99A3E]" /> Store Settings
         </h1>
         <p className="text-sm text-white/60 mt-1">
-          Offers banner, coupons, delivery charges and Instagram link.
+          Offers banner, coupons, delivery charges, loyalty points and Instagram link.
         </p>
       </div>
 
@@ -342,6 +398,60 @@ export const AdminSettings: React.FC = () => {
           <button type="submit" disabled={extraSaving}
             className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] font-bold text-sm px-6 py-3 rounded-xl shadow-lg transition-all active:scale-[0.98]">
             {extraSaving && <Loader2 className="w-4 h-4 animate-spin" />} Save delivery &amp; Instagram
+          </button>
+        </form>
+      </section>
+
+      {/* Loyalty points + referral */}
+      <section className="bg-[#071A36] border border-white/10 rounded-3xl p-5 sm:p-6">
+        <h2 className="font-serif-display text-lg font-bold text-white flex items-center gap-2 mb-1">
+          <Sparkles className="w-5 h-5 text-[#C99A3E]" /> Loyalty points &amp; referral
+        </h2>
+        <p className="text-xs text-white/50 mb-5">
+          Customers earn points when you confirm/deliver their order in Admin → Orders, and can
+          spend points in the cart. A referred friend gets the discount below on their first
+          order; on confirmation both sides get the bonus points. Balances are in
+          Admin → Loyalty Points.
+        </p>
+        <form onSubmit={handleSaveLoyalty} className="space-y-4">
+          {loyaltyMsg && (
+            <div role="status" className={`p-3 rounded-xl text-xs border flex items-start gap-2 ${loyaltyMsg.ok ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/60 border-rose-500/40 text-rose-200'}`}>
+              {loyaltyMsg.ok && <Check className="w-4 h-4 shrink-0" />}<span>{loyaltyMsg.text}</span>
+            </div>
+          )}
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="loyalty-earn" className={labelClass}>Points earned per ₹100</label>
+              <input id="loyalty-earn" type="number" min={0} step="1"
+                value={loyaltyForm.pointsPer100Rupees}
+                onChange={(e) => setLoyaltyForm({ ...loyaltyForm, pointsPer100Rupees: e.target.value })}
+                className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="loyalty-value" className={labelClass}>Value of 1 point (₹)</label>
+              <input id="loyalty-value" type="number" min={0} step="0.5"
+                value={loyaltyForm.pointValueRupees}
+                onChange={(e) => setLoyaltyForm({ ...loyaltyForm, pointValueRupees: e.target.value })}
+                className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="loyalty-bonus" className={labelClass}>Referral bonus points (both sides)</label>
+              <input id="loyalty-bonus" type="number" min={0} step="1"
+                value={loyaltyForm.referralBonusPoints}
+                onChange={(e) => setLoyaltyForm({ ...loyaltyForm, referralBonusPoints: e.target.value })}
+                className={inputClass} />
+            </div>
+            <div>
+              <label htmlFor="loyalty-referee" className={labelClass}>Friend&apos;s first-order discount (%)</label>
+              <input id="loyalty-referee" type="number" min={0} max={100} step="1"
+                value={loyaltyForm.refereeDiscountPercent}
+                onChange={(e) => setLoyaltyForm({ ...loyaltyForm, refereeDiscountPercent: e.target.value })}
+                className={inputClass} />
+            </div>
+          </div>
+          <button type="submit" disabled={loyaltySaving}
+            className="inline-flex items-center gap-2 bg-[#C99A3E] hover:bg-[#E5BA55] disabled:opacity-50 text-[#071A36] font-bold text-sm px-6 py-3 rounded-xl shadow-lg transition-all active:scale-[0.98]">
+            {loyaltySaving && <Loader2 className="w-4 h-4 animate-spin" />} Save loyalty rates
           </button>
         </form>
       </section>

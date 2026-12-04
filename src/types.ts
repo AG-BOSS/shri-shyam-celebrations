@@ -33,6 +33,11 @@ export interface CustomerProfile {
   phone: string | null;
   address: string | null;
   marketing_consent?: boolean;
+  // Loyalty + referral (20261204040000; undefined before that migration).
+  referral_code?: string | null;
+  referred_by?: string | null;
+  referred_code?: string | null;
+  loyalty_points?: number;
   created_at: string;
   updated_at: string;
 }
@@ -68,6 +73,11 @@ export interface CustomerOrder {
   discount_amount?: number | null;
   delivery_charge?: number | null;
   marketing_consent?: boolean | null;
+  // Loyalty + referral snapshot (20261204040000).
+  points_redeemed?: number | null;
+  points_discount?: number | null;
+  referral_discount?: number | null;
+  referral_code_used?: string | null;
   created_at: string;
   items: CustomerOrderItem[];
 }
@@ -127,4 +137,23 @@ export interface PartyBuilderState {
   packageTier: PackageTier;
   guestCount: number;
   customNotes: string;
+}
+
+/** Loyalty/referral settings from site_settings (owner-editable defaults). */
+export interface LoyaltySettings {
+  pointsPer100Rupees: number;
+  pointValueRupees: number;
+  referralBonusPoints: number;
+  refereeDiscountPercent: number;
+}
+
+/** One row of the loyalty_transactions ledger. */
+export interface LoyaltyTransaction {
+  id: string;
+  user_id: string;
+  order_id: string | null;
+  points: number;
+  reason: string;
+  note: string | null;
+  created_at: string;
 }
