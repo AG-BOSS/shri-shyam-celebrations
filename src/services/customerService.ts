@@ -137,22 +137,38 @@ export async function syncSavedCart(userId: string, items: CartItem[]): Promise<
   }
 }
 
-/** Saves a WhatsApp enquiry as an order so it appears in the customer's history. */
-export async function saveCustomerOrder(
+async function insertCustomerOrder(
   userId: string,
   items: CartItem[],
-  totalKnownValue: number | null
-): Promise<boolean> {
-  if (!isSupabaseConfigured() || items.length === 0) return false;
+  totalKnownValue: number | null,
+  status: string,
+  paymentFields?: { payment_method: string; payment_status: string }
+): Promise<string | null> {
+  if (!isSupabaseConfigured() || items.length === 0) return null;
   try {
-    const { data: order, error } = await supabase
+    let { data: order, error } = await supabase
       .from('customer_orders')
-      .insert({ user_id: userId, status: 'enquiry', total_known_value: totalKnownValue })
+      .insert({
+        user_id: userId,
+        status,
+        total_known_value: totalKnownValue,
+        ...(paymentFields ?? {})
+      })
       .select('id')
       .single();
+    if ((error || !order) && paymentFields) {
+      // Payment columns may not exist yet (UPI migration not run) — retry
+      // without them so the order itself is still recorded.
+      warn('insertCustomerOrder payment fields', error?.message ?? 'no order returned');
+      ({ data: order, error } = await supabase
+        .from('customer_orders')
+        .insert({ user_id: userId, status, total_known_value: totalKnownValue })
+        .select('id')
+        .single());
+    }
     if (error || !order) {
-      warn('saveCustomerOrder', error?.message ?? 'no order returned');
-      return false;
+      warn('insertCustomerOrder', error?.message ?? 'no order returned');
+      return null;
     }
     const { error: itemsError } = await supabase.from('customer_order_items').insert(
       items.map((item) => {
@@ -170,14 +186,66 @@ export async function saveCustomerOrder(
       })
     );
     if (itemsError) {
-      warn('saveCustomerOrder items', itemsError.message);
-      return false;
+      warn('insertCustomerOrder items', itemsError.message);
+      return null;
     }
-    return true;
+    return order.id;
   } catch (err) {
-    warn('saveCustomerOrder', err instanceof Error ? err.message : 'unknown error');
+    warn('insertCustomerOrder', err instanceof Error ? err.message : 'unknown error');
+    return null;
+  }
+}
+
+/** Saves a WhatsApp enquiry as an order so it appears in the customer's history. */
+export async function saveCustomerOrder(
+  userId: string,
+  items: CartItem[],
+  totalKnownValue: number | null
+): Promise<boolean> {
+  return (await insertCustomerOrder(userId, items, totalKnownValue, 'enquiry')) !== null;
+}
+
+/**
+ * Creates a payment-pending order before opening the customer's UPI app.
+ * Returns the order id (used as the payment reference), or null on failure.
+ */
+export async function createUpiPaymentOrder(
+  userId: string,
+  items: CartItem[],
+  totalAmount: number
+): Promise<string | null> {
+  return insertCustomerOrder(userId, items, totalAmount, 'payment_pending', {
+    payment_method: 'upi',
+    payment_status: 'pending'
+  });
+}
+
+/**
+ * Customer says they paid via UPI. This only marks the order as
+ * 'paid_unverified' — UPI deep links cannot confirm payment, so the shop
+ * owner must verify it in their GPay/PhonePe app before confirming.
+ */
+export async function markOrderPaidUnverified(
+  userId: string,
+  orderId: string,
+  utr: string,
+  method: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  const { error } = await supabase
+    .from('customer_orders')
+    .update({
+      payment_status: 'paid_unverified',
+      payment_reference: utr.trim() || null,
+      payment_method: method
+    })
+    .eq('id', orderId)
+    .eq('user_id', userId);
+  if (error) {
+    warn('markOrderPaidUnverified', error.message);
     return false;
   }
+  return true;
 }
 
 export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder[]> {
@@ -206,6 +274,9 @@ export async function fetchCustomerOrders(userId: string): Promise<CustomerOrder
     user_id: order.user_id,
     status: order.status,
     total_known_value: order.total_known_value,
+    payment_method: order.payment_method ?? null,
+    payment_reference: order.payment_reference ?? null,
+    payment_status: order.payment_status ?? null,
     created_at: order.created_at,
     items: (orderItems ?? []).filter((i) => i.order_id === order.id)
   }));

@@ -201,6 +201,9 @@ export interface Database {
           user_id: string
           status: string
           total_known_value: number | null
+          payment_method: string | null
+          payment_reference: string | null
+          payment_status: string | null
           created_at: string
           updated_at: string
         }
@@ -209,6 +212,9 @@ export interface Database {
           user_id: string
           status?: string
           total_known_value?: number | null
+          payment_method?: string | null
+          payment_reference?: string | null
+          payment_status?: string | null
           created_at?: string
           updated_at?: string
         }
@@ -217,6 +223,9 @@ export interface Database {
           user_id?: string
           status?: string
           total_known_value?: number | null
+          payment_method?: string | null
+          payment_reference?: string | null
+          payment_status?: string | null
           created_at?: string
           updated_at?: string
         }

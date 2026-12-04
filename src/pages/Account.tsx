@@ -21,6 +21,13 @@ const inputClass =
 const labelClass = 'block text-xs font-semibold tracking-wide text-[#F8F3E8]/80 mb-1.5';
 const cardClass = 'bg-[#0B2545]/60 border border-[#C99A3E]/25 rounded-3xl p-5 sm:p-6 shadow-xl';
 
+const orderStatusLabel = (order: CustomerOrder): string => {
+  if (order.payment_status === 'paid_unverified') return 'Payment pending verification';
+  if (order.status === 'payment_pending') return 'Payment pending';
+  if (order.status === 'enquiry') return 'Enquiry';
+  return order.status.replace(/_/g, ' ');
+};
+
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', {
     day: 'numeric',
@@ -238,7 +245,7 @@ export const Account: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <span className="text-sm font-bold text-white">{formatDate(order.created_at)}</span>
                     <span className="text-[11px] font-bold uppercase tracking-wide bg-[#C99A3E]/15 text-[#C99A3E] border border-[#C99A3E]/30 px-2.5 py-1 rounded-full">
-                      {order.status}
+                      {orderStatusLabel(order)}
                     </span>
                   </div>
                   <ul className="space-y-1.5">
@@ -260,6 +267,11 @@ export const Account: React.FC = () => {
                       </li>
                     ))}
                   </ul>
+                  {order.payment_reference && (
+                    <p className="mt-2 text-[11px] text-gray-400">
+                      UTR: <span className="text-gray-200 font-semibold">{order.payment_reference}</span>
+                    </p>
+                  )}
                   {order.total_known_value != null && order.total_known_value > 0 && (
                     <p className="mt-3 pt-3 border-t border-white/5 text-xs text-gray-300 flex justify-between">
                       <span>Known item value</span>

@@ -10,12 +10,19 @@ import {
   ArrowRight,
   Package,
   Check,
-  ShoppingBasket
+  ShoppingBasket,
+  CreditCard,
+  Smartphone,
+  Loader2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
-import { saveCustomerOrder } from '../services/customerService';
+import {
+  saveCustomerOrder,
+  createUpiPaymentOrder,
+  markOrderPaidUnverified
+} from '../services/customerService';
 import { Link } from 'react-router-dom';
 import type { CartItem } from '../types';
 
@@ -50,6 +57,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [whatsappSentNotice, setWhatsappSentNotice] = useState(false);
   const [orderSavedNotice, setOrderSavedNotice] = useState(false);
+  const [paymentSheetOpen, setPaymentSheetOpen] = useState(false);
+  const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState(0);
+  const [paymentMethod, setPaymentMethod] = useState('upi');
+  const [utr, setUtr] = useState('');
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paidNotice, setPaidNotice] = useState(false);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -152,6 +167,63 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
     // Show persistent post-enquiry feedback without wiping the cart
     setWhatsappSentNotice(true);
+  };
+
+  // UPI payments: Pay Now opens GPay / PhonePe / any UPI app via deep link.
+  const upiId = (import.meta.env.VITE_UPI_ID as string | undefined)?.trim() ?? '';
+  const upiConfigured = upiId.includes('@') && !upiId.startsWith('your-upi-id');
+  const canPayOnline = items.length > 0 && requestItems.length === 0 && knownSubtotal > 0;
+
+  const upiLink = (scheme: string) => {
+    const ref = paymentOrderId ? paymentOrderId.slice(0, 8) : '';
+    const query =
+      `pa=${upiId}` +
+      `&pn=${encodeURIComponent('Shri Shyam Celebrations')}` +
+      `&am=${paymentAmount.toFixed(2)}` +
+      `&cu=INR` +
+      `&tn=${encodeURIComponent(`Shri Shyam order ${ref}`)}`;
+    return `${scheme}?${query}`;
+  };
+
+  const handlePayNow = async () => {
+    if (!user || !canPayOnline || paymentBusy) return;
+    setPaymentError(null);
+    setPaidNotice(false);
+    if (!upiConfigured) {
+      setPaymentError(
+        'Online payment is being set up. Please enquire on WhatsApp for now — we will confirm your order there.'
+      );
+      return;
+    }
+    setPaymentBusy(true);
+    const orderId = await createUpiPaymentOrder(user.id, items, knownSubtotal);
+    setPaymentBusy(false);
+    if (!orderId) {
+      setPaymentError(
+        'Could not create your order just now. Please try again, or enquire on WhatsApp.'
+      );
+      return;
+    }
+    setPaymentOrderId(orderId);
+    setPaymentAmount(knownSubtotal);
+    setPaymentMethod('upi');
+    setUtr('');
+    setPaymentSheetOpen(true);
+  };
+
+  const handleIHavePaid = async () => {
+    if (!user || !paymentOrderId || paymentBusy) return;
+    setPaymentBusy(true);
+    const ok = await markOrderPaidUnverified(user.id, paymentOrderId, utr, paymentMethod);
+    setPaymentBusy(false);
+    setPaymentSheetOpen(false);
+    if (ok) {
+      setPaidNotice(true);
+    } else {
+      setPaymentError(
+        'Payment noted, but we could not update your order online. Please share your payment screenshot on WhatsApp so we can confirm.'
+      );
+    }
   };
 
   const handleConfirmClear = () => {
@@ -430,9 +502,57 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </p>
               )}
 
+              {paymentError && (
+                <p role="alert" className="text-[11px] text-center text-amber-300 bg-amber-950/60 border border-amber-500/40 rounded-xl px-3 py-2">
+                  {paymentError}
+                </p>
+              )}
+              {paidNotice && (
+                <p role="status" className="text-[11px] text-center text-emerald-200 bg-emerald-950/70 border border-emerald-500/40 rounded-xl px-3 py-2">
+                  Thank you! Your payment is submitted for verification. We will confirm your
+                  order once we see it in our UPI app — you can track it in My Account.
+                </p>
+              )}
+
               {/* Action Buttons */}
               <div className="space-y-2">
-                {/* Primary: Combined WhatsApp Enquiry */}
+                {/* Pay Now via UPI (GPay / PhonePe / any UPI app) */}
+                {!user ? (
+                  <Link
+                    to="/login"
+                    state={{ from: '/account' }}
+                    onClick={onClose}
+                    aria-label="Log in to pay online"
+                    className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] hover:from-[#E5BA55] hover:to-[#C99A3E] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm active:scale-[0.98] min-h-[46px]"
+                  >
+                    <CreditCard className="w-4 h-4 shrink-0" />
+                    <span>Log in to Pay Online</span>
+                  </Link>
+                ) : (
+                  <button
+                    onClick={handlePayNow}
+                    disabled={!canPayOnline || paymentBusy}
+                    aria-label="Pay now with UPI"
+                    className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] hover:from-[#E5BA55] hover:to-[#C99A3E] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-xl transition-all text-sm active:scale-[0.98] min-h-[46px] disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {paymentBusy ? (
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                    ) : (
+                      <CreditCard className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      Pay Now{canPayOnline ? ` ₹${knownSubtotal.toLocaleString('en-IN')}` : ''} (UPI)
+                    </span>
+                  </button>
+                )}
+                {user && !canPayOnline && items.length > 0 && (
+                  <p className="text-[11px] text-center text-gray-400">
+                    Online payment is available when every item has a price. For
+                    price-on-request items, please enquire on WhatsApp first.
+                  </p>
+                )}
+
+                {/* WhatsApp Enquiry */}
                 <button
                   onClick={handleEnquireWhatsApp}
                   aria-label={`Enquire on WhatsApp for ${totalItems} items`}
@@ -487,6 +607,76 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </div>
           )}
 
+
+      {/* UPI Payment Sheet */}
+      {paymentSheetOpen && (
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="upi-payment-heading">
+          <div className="absolute inset-0 bg-black/85 backdrop-blur-sm" onClick={() => setPaymentSheetOpen(false)} aria-hidden="true" />
+          <div className="relative w-full max-w-md bg-[#0B2545] border border-[#C99A3E]/40 rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="upi-payment-heading" className="font-serif-display font-bold text-lg text-white flex items-center gap-2">
+                  <Smartphone className="w-5 h-5 text-[#C99A3E]" /> Pay with UPI
+                </h3>
+                <p className="text-xs text-gray-300 mt-1">
+                  Amount{' '}
+                  <span className="font-extrabold text-[#C99A3E] text-sm">
+                    ₹{paymentAmount.toLocaleString('en-IN')}
+                  </span>{' '}
+                  to Shri Shyam Celebrations
+                  {paymentOrderId ? ` • Order ${paymentOrderId.slice(0, 8)}` : ''}
+                </p>
+              </div>
+              <button onClick={() => setPaymentSheetOpen(false)} aria-label="Close payment options" className="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <a href={upiLink('tez://upi/pay')} onClick={() => setPaymentMethod('gpay')} className="w-full flex items-center justify-center gap-2 bg-white text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-lg text-sm active:scale-[0.98] min-h-[46px]">
+                Pay with GPay
+              </a>
+              <a href={upiLink('phonepe://pay')} onClick={() => setPaymentMethod('phonepe')} className="w-full flex items-center justify-center gap-2 bg-[#5F259F] text-white font-extrabold py-3.5 px-5 rounded-xl shadow-lg text-sm active:scale-[0.98] min-h-[46px]">
+                Pay with PhonePe
+              </a>
+              <a href={upiLink('upi://pay')} onClick={() => setPaymentMethod('upi')} className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#C99A3E] to-[#E5BA55] text-[#071A36] font-extrabold py-3.5 px-5 rounded-xl shadow-lg text-sm active:scale-[0.98] min-h-[46px]">
+                Pay with any UPI app
+              </a>
+            </div>
+
+            <p className="text-[11px] text-gray-400 text-center">
+              UPI ID: <span className="text-gray-200 font-semibold select-all">{upiId}</span>
+              <br />
+              App buttons work best on your phone. After paying, come back here and tap below.
+            </p>
+
+            <div className="space-y-2 pt-1 border-t border-white/10">
+              <label htmlFor="upi-utr" className="block text-xs font-semibold text-gray-200">
+                UTR / Transaction ID (optional)
+              </label>
+              <input
+                id="upi-utr"
+                value={utr}
+                onChange={(e) => setUtr(e.target.value)}
+                placeholder="e.g. 123456789012"
+                inputMode="numeric"
+                className="w-full bg-[#071A36] border border-white/15 rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-[#C99A3E]"
+              />
+              <button
+                onClick={handleIHavePaid}
+                disabled={paymentBusy}
+                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#25D366] to-[#1ebe5d] text-white font-extrabold py-3.5 px-5 rounded-xl shadow-xl text-sm active:scale-[0.98] min-h-[46px] disabled:opacity-50"
+              >
+                {paymentBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                <span>I have paid</span>
+              </button>
+              <p className="text-[11px] text-gray-400 text-center">
+                We verify every payment in our UPI app before confirming your order.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
         </div>
       </div>
     </div>
